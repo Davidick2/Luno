@@ -110,7 +110,13 @@ struct DriveProvider: MusicProvider {
         if let saved, saved.scope == scope { show(saved.tracks,saved.date) } else { show([],nil) }
     }
 
-    private func show(_ list: [Track],_ date: Date?) {
+    private func show(_ rows: [Track],_ date: Date?) {
+        // Lists that were kept before 2.18 do not know yet that a song from Drive can be saved.
+        let list = rows.map { row in
+            var row = row
+            if row.isDrive { row.canDownload = true }
+            return row
+        }
         tracks = list
         self.date = date
         count = list.count
@@ -253,7 +259,7 @@ struct ServerLibrary: View {
                     }
                     if let problem = index.problem { Text(problem).font(.footnote).foregroundStyle(.orange) }
                     let page = Array(found.prefix(shown))
-                    if !page.isEmpty { StartCollection(items:Array(found.prefix(500))) }
+                    if !page.isEmpty { StartCollection(items:Array(found.prefix(500)),saving:!drive) }
                     TrackList(items:page)
                     if shown < found.count { Button("Показати ще") { shown += 200 }.buttonStyle(.bordered) }
                     if found.isEmpty, !index.syncing, index.problem == nil {

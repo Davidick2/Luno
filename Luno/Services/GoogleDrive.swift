@@ -4,7 +4,7 @@ import Foundation
 import Security
 
 /// The listener's own music in a folder of Google Drive. Only reading is asked for, the tokens stay in the Keychain,
-/// and the sound is read in byte ranges while it plays. No whole file is kept on the iPhone.
+/// and the sound is read in byte ranges while it plays. A whole file is kept on the iPhone only when the listener saves that song.
 struct DriveAccount: Equatable, Sendable {
     let name: String
     let scope: String
@@ -13,7 +13,7 @@ struct DriveAccount: Equatable, Sendable {
 }
 
 enum DriveIssue: LocalizedError, Equatable {
-    case clientID, denied, scope, signedOut, storage, folder, notEnabled, quota, unavailable, invalid
+    case clientID, denied, scope, signedOut, storage, folder, notEnabled, quota, unavailable, invalid, gone, space, damaged
 
     var errorDescription: String? {
         switch self {
@@ -27,6 +27,9 @@ enum DriveIssue: LocalizedError, Equatable {
         case .quota: return "Google тимчасово обмежив запити. Спробуй трохи пізніше."
         case .unavailable: return "Google Drive зараз не відповідає. Перевір мережу."
         case .invalid: return "Google Drive дав незрозумілу відповідь."
+        case .gone: return "Цього файлу або папки вже немає на Google Drive. Онови список."
+        case .space: return "На iPhone замало вільного місця для цього файлу."
+        case .damaged: return "Файл завантажився з помилкою, тому Luno його не зберегла. Спробуй ще раз."
         }
     }
 }
@@ -129,6 +132,7 @@ struct DriveFile: Codable, Equatable, Sendable {
         track.remoteID = scope + id
         track.serverCoverID = mark
         track.ext = ext
+        track.canDownload = true
         return track
     }
 }
@@ -332,6 +336,7 @@ actor DriveClient {
         if code == 429 || reasons.contains(where:{ $0.lowercased().contains("ratelimit") || $0.lowercased().contains("quota") }) { return .quota }
         if reasons.contains("accessNotConfigured") || reasons.contains("SERVICE_DISABLED") { return .notEnabled }
         if code == 403 { return .denied }
+        if code == 404 { return .gone }
         return code >= 500 ? .unavailable : .invalid
     }
 
@@ -482,6 +487,53 @@ actor DriveClient {
         let (body,http) = try await data(ask,limit:count)
         guard http.statusCode == 206 else { throw DriveIssue.invalid }
         return body
+    }
+
+    /// The original file of one song that the listener chose. It is kept only if size and checksum are the ones Google names.
+    func download(_ track: Track,to destination: URL) async throws {
+        guard let remote = track.remoteID else { throw DriveIssue.signedOut }
+        struct Facts: Decodable { var size: String? = nil; var md5Checksum: String? = nil }
+        let session = try await active(), id = try session.item(remote)
+        let facts: Facts = try await get("files/" + id,["fields":"size,md5Checksum"],token:session.access)
+        let size = Int64(facts.size ?? "") ?? 0
+        let free = try? destination.deletingLastPathComponent().resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        guard Self.fits(size,free:free) else { throw DriveIssue.space }
+        var ask = try request(id)
+        ask.setValue("Bearer " + session.access,forHTTPHeaderField:"Authorization")
+        let file: URL, reply: URLResponse
+        do { (file,reply) = try await network.download(for:ask) }
+        catch { try Task.checkCancellation(); throw DriveIssue.unavailable }
+        defer { try? FileManager.default.removeItem(at:file) }
+        try Task.checkCancellation()
+        guard current?.scope == session.scope else { throw DriveIssue.signedOut }
+        guard let http = reply as? HTTPURLResponse else { throw DriveIssue.invalid }
+        let length = Int64(try file.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0)
+        guard http.statusCode == 200 else {
+            throw Self.issue(http.statusCode,length < 1_000_000 ? (try? Data(contentsOf:file)) ?? Data() : Data())
+        }
+        guard length > 0, size <= 0 || length == size else { throw DriveIssue.damaged }
+        if let sum = facts.md5Checksum, try Self.checksum(file) != sum.lowercased() { throw DriveIssue.damaged }
+        try FileManager.default.moveItem(at:file,to:destination)
+    }
+
+    /// Some room has to stay for the rest of the iPhone. An unknown amount of free space forbids nothing.
+    static func fits(_ size: Int64,free: Int64?) -> Bool {
+        guard let free, free > 0 else { return true }
+        return free - size > 200_000_000
+    }
+
+    private static func checksum(_ file: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom:file)
+        defer { try? handle.close() }
+        var hash = Insecure.MD5(), more = true
+        while more {
+            try autoreleasepool {
+                let part = try handle.read(upToCount:1_048_576) ?? Data()
+                hash.update(data:part)
+                more = !part.isEmpty
+            }
+        }
+        return hash.finalize().map { String(format:"%02x",$0) }.joined()
     }
 
     /// The name, the artist, the length and the format from the file itself.
