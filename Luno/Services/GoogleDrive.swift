@@ -293,7 +293,8 @@ actor DriveClient {
     private static func address(_ path: String,_ query: [String:String]) throws -> URL {
         var parts = URLComponents(string:"https://www.googleapis.com/drive/v3/" + path)
         parts?.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name:$0.key,value:$0.value) }
-        parts?.percentEncodedQuery = parts?.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
+        let encoded = parts?.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
+        parts?.percentEncodedQuery = encoded
         guard let url = parts?.url else { throw DriveIssue.invalid }
         return url
     }
