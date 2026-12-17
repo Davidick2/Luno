@@ -1,0 +1,79 @@
+name: Luno server script
+run-name: Luno Windows server · ${{ github.run_number }}
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - name: Check out private source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install Navidrome from its official release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo navidrome/navidrome --pattern '*windows_amd64*.msi' --dir "$env:RUNNER_TEMP\nd"
+          $msi = Get-ChildItem "$env:RUNNER_TEMP\nd" -Filter *.msi | Select-Object -First 1
+          "LUNO_CHECK package $($msi.Name) $([math]::Round($msi.Length / 1MB, 1)) MB"
+          $run = Start-Process msiexec -ArgumentList '/i', "`"$($msi.FullName)`"", '/qn', '/norestart' -Wait -PassThru
+          "LUNO_CHECK installer code $($run.ExitCode)"
+          Get-Service Navidrome | Format-List Name, Status
+          Get-ChildItem "$env:ProgramFiles\Navidrome" | Select-Object Name, Length
+          Get-Content "$env:ProgramFiles\Navidrome\navidrome.ini"
+
+      - name: Run the script in Windows PowerShell and play a song from it
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $music = Join-Path $env:RUNNER_TEMP 'My Music $1'
+          New-Item -ItemType Directory -Path $music | Out-Null
+          Copy-Item LunoTests\Pulse.flac, LunoTests\Control.mp3, LunoTests\Coast.m4a $music
+          powershell -NoProfile -ExecutionPolicy Bypass -File Tools\setup_server.ps1 -Music $music -NoTailscale
+          if ($LASTEXITCODE -ne 0) { throw "script code $LASTEXITCODE" }
+          # A second start changes nothing and must not fail.
+          powershell -NoProfile -ExecutionPolicy Bypass -File Tools\setup_server.ps1 -Music $music -NoTailscale
+          if ($LASTEXITCODE -ne 0) { throw "second start code $LASTEXITCODE" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File Tools\setup_server.ps1 -Check
+          Select-String -Path "$env:ProgramFiles\Navidrome\navidrome.ini" -Pattern 'MusicFolder|Address|Port' | ForEach-Object { "LUNO_CHECK ini $($_.Line)" }
+          # A throw-away account on this throw-away machine.
+          $word = [guid]::NewGuid().ToString('N')
+          Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4533/auth/createAdmin -ContentType 'application/json' -Body (@{ username = 'tester'; password = $word } | ConvertTo-Json) | Out-Null
+          $salt = 'luno12345'
+          $md5 = [Security.Cryptography.MD5]::Create()
+          $token = -join ($md5.ComputeHash([Text.Encoding]::UTF8.GetBytes($word + $salt)) | ForEach-Object { $_.ToString('x2') })
+          $auth = "u=tester&t=$token&s=$salt&v=1.13.0&c=Luno&f=json"
+          $rest = 'http://127.0.0.1:4533/rest'
+          "LUNO_CHECK ping $((Invoke-RestMethod "$rest/ping.view?$auth").'subsonic-response'.status)"
+          Invoke-RestMethod "$rest/startScan.view?$auth" | Out-Null
+          for ($i = 0; $i -lt 40; $i++) {
+            $songs = @((Invoke-RestMethod "$rest/search3.view?$auth&query=&songCount=50&artistCount=0&albumCount=0").'subsonic-response'.searchResult3.song | Where-Object { $_ })
+            if ($songs.Count -ge 3) { break }
+            Start-Sleep 1
+          }
+          "LUNO_CHECK songs $($songs.Count): $(($songs | ForEach-Object { $_.title + '.' + $_.suffix }) -join ', ')"
+          if ($songs.Count -lt 3) { throw 'songs are missing' }
+          $flac = $songs | Where-Object { $_.suffix -eq 'flac' } | Select-Object -First 1
+          $ask = [Net.HttpWebRequest]::Create("$rest/stream.view?$auth&id=$($flac.id)&format=raw")
+          $ask.AddRange(1000, 1999)
+          $reply = $ask.GetResponse()
+          $box = New-Object IO.MemoryStream
+          $reply.GetResponseStream().CopyTo($box)
+          $part = $box.ToArray()
+          $whole = [IO.File]::ReadAllBytes((Join-Path $music 'Pulse.flac'))
+          $same = -not (Compare-Object $part $whole[1000..1999] -SyncWindow 0)
+          "LUNO_CHECK range code $([int]$reply.StatusCode) bytes $($part.Length) original bytes $same"
+          if ([int]$reply.StatusCode -ne 206 -or -not $same) { throw 'the range is wrong' }
+          $open = @(Get-NetTCPConnection -State Listen -LocalPort 4533 | Select-Object -ExpandProperty LocalAddress -Unique)
+          "LUNO_CHECK listens on $($open -join ', ')"
+          if ($open | Where-Object { $_ -notin '127.0.0.1', '::1' }) { throw 'the port is open to the network' }

@@ -1,0 +1,18 @@
+# A second place to build the same unsigned IPA when the free minutes of GitHub are used up.
+# It is started by hand only and needs no Apple account, key or password.
+workflows:
+  luno-ipa:
+    name: Luno iPhone IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 15
+    environment:
+      xcode: latest
+    scripts:
+      - name: Check packaging and build the device app
+        script: |
+          set -e
+          python3 -m unittest discover -s Tools -p 'test_*ipa.py'
+          python3 Tools/build_ipa.py
+    artifacts:
+      - dist/Luno.ipa
+      - dist/Luno.ipa.sha256
