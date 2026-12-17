@@ -199,6 +199,8 @@ struct SavedSongs: View {
 struct StartCollection: View {
     @EnvironmentObject private var model: AppModel
     let items: [Track]
+    /// The Drive folder is never offered as a whole, its songs are saved one by one.
+    var saving = true
     var body: some View {
         let playable = items.filter(model.playable)
         HStack(spacing:13) {
@@ -211,7 +213,7 @@ struct StartCollection: View {
             Button {
                 model.playShuffled(playable)
             } label: { Image(systemName:"shuffle").font(.title3).frame(width:44,height:44) }.accessibilityLabel("Перемішати")
-            SaveCollection(items:playable)
+            if saving { SaveCollection(items:playable) }
         }.buttonStyle(.borderless).disabled(playable.isEmpty)
     }
 }

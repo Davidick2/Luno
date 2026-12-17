@@ -170,7 +170,7 @@ struct DriveConnection: View {
                 Button("Від’єднати Google Drive",role:.destructive) { leaving = true }.disabled(busy)
                     .confirmationDialog("Від’єднати Google Drive?",isPresented:$leaving,titleVisibility:.visible) {
                         Button("Від’єднати",role:.destructive) { busy = true; Task { await model.disconnectDrive(); busy = false } }
-                    } message: { Text("Файли на Диску й плейлисти залишаться без змін.") }
+                    } message: { Text("Файли на Диску, плейлисти й завантажені на iPhone копії залишаться.") }
             } else {
                 TextField("Client ID для iOS",text:$clientID).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable)
                 Button { signIn() } label: { HStack { Text("Увійти через Google"); if busy { Spacer(); ProgressView() } } }
@@ -179,7 +179,7 @@ struct DriveConnection: View {
             NavigationLink("Як під’єднати") { DriveHelp() }
             if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
         } header: { Text("Google Drive") } footer: {
-            Text("Luno просить лише перегляд файлів. Пароль вводиться у вікні Google, токени лежать у В’язці ключів. Пісні грають потоком в оригінальній якості, повні файли на iPhone не зберігаються.")
+            Text("Luno просить лише перегляд файлів. Пароль вводиться у вікні Google, токени лежать у В’язці ключів. Пісні грають потоком в оригінальній якості. На iPhone зберігаються лише ті, біля яких ти натиснеш стрілку завантаження.")
         }
     }
 
