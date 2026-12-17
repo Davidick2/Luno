@@ -866,6 +866,7 @@ final class AppModel: ObservableObject {
                 do {
                     if let remote = item.remoteID {
                         if item.isSubsonic { try await SubsonicClient.shared.download(id:remote,to:url) }
+                        else if item.isDrive { try await DriveClient.shared.download(item,to:url) }
                         else { try await JellyfinClient.shared.download(id:remote,to:url) }
                     }
                     var track = try await store.inspect(url, base: item)

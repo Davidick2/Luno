@@ -56,6 +56,8 @@ struct MediaStore: Sendable {
             state.tracks[id]?.fileName = nil
             state.tracks[id]?.audio = AudioInfo()
         }
+        // Songs from Drive that were played before 2.18 could not be saved yet.
+        for (id, track) in state.tracks where track.isDrive { state.tracks[id]?.canDownload = true }
         // A missing, old or corrupt position file must never prevent access to music.
         if let revision = state.checkpointID,
            let data = try? Data(contentsOf: resumeFile),
