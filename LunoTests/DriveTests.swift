@@ -7,10 +7,10 @@ import XCTest
 final class DriveTests: XCTestCase {
     private static let id = "1234567890-abcdef.apps.googleusercontent.com"
 
-    private func makeClient() -> DriveClient {
+    private func makeClient(kept: Bool = false) -> DriveClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [DriveFixture.self]
-        return DriveClient(transport:config)
+        return DriveClient(transport:config,kept:kept)
     }
 
     private func signIn(_ client: DriveClient,code: String = "code-1") async throws -> DriveAccount {
@@ -46,7 +46,7 @@ final class DriveTests: XCTestCase {
         do { _ = try await signIn(client,code:"no-scope"); XCTFail("Access without the permission") } catch DriveIssue.scope {}
         let none = await client.account()
         XCTAssertNil(none)
-        do { _ = try await client.folders(in:"root"); XCTFail("Signed out") } catch DriveIssue.signedOut {}
+        do { _ = try await client.look(in:"root"); XCTFail("Signed out") } catch DriveIssue.signedOut {}
         func body(_ reason: String) -> Data { Data(#"{"error":{"code":403,"errors":[{"reason":"\#(reason)"}]}}"#.utf8) }
         XCTAssertEqual(DriveClient.issue(403,body("accessNotConfigured")),.notEnabled)
         XCTAssertEqual(DriveClient.issue(403,body("userRateLimitExceeded")),.quota)
@@ -59,7 +59,7 @@ final class DriveTests: XCTestCase {
     @MainActor func testTheFolderFillsThePlaylistByItself() async throws {
         let client = makeClient(), account = try await signIn(client)
         XCTAssertEqual(account.name,"listener@example.invalid")
-        let folders = try await client.folders(in:"root")
+        let folders = try await client.look(in:"root").folders
         XCTAssertEqual(folders.map(\.name),["Music"])
         let chosen = try await client.choose(folder:folders[0].id,name:folders[0].name)
         XCTAssertEqual(chosen.folderName,"Music")
@@ -116,6 +116,78 @@ final class DriveTests: XCTestCase {
         await client.logout()
         let gone = await client.account()
         XCTAssertNil(gone)
+    }
+
+    /// The whole way of the listener: no folder yet, the folder is made, refreshed, chosen, kept after a restart, and its MP3 and FLAC sound.
+    @MainActor func testANewFolderIsFoundChosenKeptAndPlayed() async throws {
+        DriveFixture.state.set { $0.bare = true }
+        let client = makeClient(kept:true), usual = DriveClient.shared, index = ServerIndex.drive
+        DriveClient.shared = client
+        addTeardownBlock { await client.logout() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), store = MediaStore(root:root)
+        try store.prepare()
+        let app = AppModel(store:store,monitorNetwork:false,systemControls:false)
+        defer {
+            app.catalog.close()
+            app.engine.reset()
+            index.attach(nil)
+            DriveClient.shared = usual
+            try? FileManager.default.removeItem(at:root)
+        }
+        func wait(_ what: String,_ done: () -> Bool) async throws {
+            let limit = ContinuousClock.now.advanced(by:.seconds(15))
+            while !done() && ContinuousClock.now < limit { try await Task.sleep(for:.milliseconds(25)) }
+            XCTAssertTrue(done(),what + " " + (app.notice ?? "") + " " + (index.problem ?? ""))
+        }
+
+        let account = try await signIn(client)
+        app.useDrive(account)
+        var shelf = try await client.look(in:"root")
+        XCTAssertEqual(shelf,DriveShelf())
+        XCTAssertEqual(shelf.note,"Тут поки немає ні папок, ні музики.")
+        XCTAssertTrue(DriveShelf.hint(account.name).contains(account.name),"The listener sees which account is asked")
+
+        DriveFixture.state.set { $0.made = true }
+        shelf = try await client.look(in:"root")
+        let folder = try XCTUnwrap(shelf.folders.first)
+        XCTAssertEqual(shelf.folders.map(\.name),["Luno Music"],"A folder made a moment ago is there after a refresh")
+        XCTAssertNil(shelf.note)
+        shelf = try await client.look(in:folder.id)
+        XCTAssertEqual(shelf,DriveShelf(songs:2))
+        XCTAssertEqual(shelf.note,"Треків у цій папці: 2. Інших папок усередині немає.")
+
+        try await app.chooseDrive(folder.id,folder.name)
+        try await wait("the songs are listed") { !index.syncing && index.tracks.count == 2 }
+        let mp3 = try XCTUnwrap(index.track("gd-file-control")), flac = try XCTUnwrap(index.track("gd-file-pulse"))
+        XCTAssertEqual(mp3.ext,"mp3")
+        XCTAssertFalse(mp3.audio.lossless)
+        XCTAssertTrue(flac.audio.lossless)
+        XCTAssertGreaterThan(mp3.duration,0.5)
+
+        // A new start of the app reads the sign-in and the folder from the Keychain.
+        let later = makeClient(kept:true), kept = await later.account()
+        XCTAssertEqual(kept?.folder,folder.id)
+        XCTAssertEqual(kept?.folderName,"Luno Music")
+        XCTAssertEqual(kept?.scope,account.scope)
+        DriveClient.shared = later
+        app.useDrive(kept)
+        for track in [flac,mp3] {
+            app.engine.reset()
+            app.play(track,among:index.tracks)
+            try await wait("\(track.ext) sounds") { app.engine.selected == track.id && app.engine.time > 0.3 }
+            XCTAssertNil(store.file(for:track),"Nothing is kept on the iPhone")
+        }
+        app.engine.pause()
+        XCTAssertFalse(DriveFixture.state.value.whole,"The sound is only asked for in ranges")
+
+        // Another folder: the old songs go at once. An empty folder is no error.
+        try await app.chooseDrive("folder-sub","Slowed")
+        XCTAssertFalse(index.tracks.contains { $0.id == flac.id })
+        try await wait("the other folder") { !index.syncing && index.tracks.map(\.id) == ["gd-file-coast"] }
+        try await app.chooseDrive("folder-none","Empty")
+        try await wait("the empty folder") { !index.syncing && index.date != nil && index.tracks.isEmpty }
+        XCTAssertNil(index.problem)
+        await later.logout()
     }
 
     @MainActor func testSoundInRangesSeekingAndRenewal() async throws {
@@ -240,6 +312,7 @@ final class DriveTests: XCTestCase {
         file.artist = wanted.artist
         file.duration = wanted.seconds
         app.library.add(file)
+        app.save()
         XCTAssertEqual(app.sourceState(of:wanted),.ready)
         app.reviewPlaylists()
         XCTAssertEqual(PlaylistAudit.shared.counts[gym.id.absoluteString]?.total,127)
@@ -263,7 +336,7 @@ final class DriveTests: XCTestCase {
 /// Answers in the form of Google's documentation.
 private final class DriveFixture: URLProtocol, @unchecked Sendable {
     struct State {
-        var challenge = "", life = 3600, renewals = 0, later = false, silent = false, revoked = false, whole = false
+        var challenge = "", life = 3600, renewals = 0, later = false, silent = false, revoked = false, whole = false, bare = false, made = false
         var media = [String:Int]()
     }
     final class Box: @unchecked Sendable {
@@ -332,16 +405,25 @@ private final class DriveFixture: URLProtocol, @unchecked Sendable {
             let q = query("q") ?? ""
             guard q.contains("trashed = false") else { return fail() }
             let sub = Self.file("folder-sub","Slowed",DriveFile.folderType,""), later = Self.file("file-later","HARDX, NX!ZE - Later Song - Slowed.flac","audio/flac","m3")
-            if q.contains("mimeType =") { return json(["files":q.contains("'root'") ? [Self.file("folder-main","Music",DriveFile.folderType,"")] : [sub]]) }
+            if q.contains("'root'") {
+                let notes = Self.file("file-notes","notes.pdf","application/pdf","m4")
+                if !state.bare { return json(["files":[Self.file("folder-main","Music",DriveFile.folderType,""),notes]]) }
+                return json(["files":state.made ? [Self.file("folder-luno","Luno Music",DriveFile.folderType,""),notes] : [notes]])
+            }
+            if q.contains("'folder-luno'") {
+                return json(["files":[Self.file("file-control","Artist - Control.mp3","audio/mpeg","m6"),Self.file("file-pulse","Luno-Test-Pulse.flac","audio/flac","m1")]])
+            }
+            if q.contains("'folder-none'") { return json(["files":[Any]()]) }
             if q.contains("'folder-main'") {
                 if query("pageToken") == nil { return json(["files":[sub,Self.file("file-pulse","Artist - Pulse.flac","audio/flac","m1")],"nextPageToken":"two"]) }
                 return json(["files":[Self.file("file-notes","notes.pdf","application/pdf","m4"),Self.file("file-video","clip.mp4","video/mp4","m5")]])
             }
             return json(["files":[Self.file("file-coast","Artist - Coast.m4a","audio/mp4","m2")] + (state.later ? [later] : [])])
         }
-        let id = url.lastPathComponent, coast = id == "file-coast"
-        guard query("alt") == "media", ["file-pulse","file-coast","file-later"].contains(id),
-              let source = Bundle(for:DriveTests.self).url(forResource:coast ? "Coast" : "Pulse",withExtension:coast ? "m4a" : "flac"),
+        let id = url.lastPathComponent
+        let (name,ending,type) = id == "file-coast" ? ("Coast","m4a","audio/mp4") : id == "file-control" ? ("Control","mp3","audio/mpeg") : ("Pulse","flac","audio/flac")
+        guard query("alt") == "media", ["file-pulse","file-coast","file-later","file-control"].contains(id),
+              let source = Bundle(for:DriveTests.self).url(forResource:name,withExtension:ending),
               var bytes = try? Data(contentsOf:source) else { return fail() }
         // The same sound without names inside: only the name of the file tells what it is.
         if id == "file-later" {
@@ -350,7 +432,6 @@ private final class DriveFixture: URLProtocol, @unchecked Sendable {
             }
         }
         Self.state.set { $0.media[id,default:0] += 1 }
-        let type = coast ? "audio/mp4" : "audio/flac"
         guard let range = request.value(forHTTPHeaderField:"Range"), range.hasPrefix("bytes=") else {
             Self.state.set { $0.whole = true }
             return send(url,200,bytes,["Content-Type":type])
