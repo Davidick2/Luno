@@ -154,8 +154,28 @@ struct SourcePart: Sendable {
     var more = false
 }
 
+/// One level of the Drive: the folders to open and the number of songs right here.
+struct DriveShelf: Equatable, Sendable {
+    var folders = [DriveFile]()
+    var songs = 0
+
+    /// What to say when there is nothing to open.
+    var note: String? {
+        guard folders.isEmpty else { return songs == 0 ? nil : "Треків у цій папці: \(songs)." }
+        return songs == 0 ? "Тут поки немає ні папок, ні музики." : "Треків у цій папці: \(songs). Інших папок усередині немає."
+    }
+    static func hint(_ account: String?) -> String {
+        "Папка має лежати на Диску акаунта \(account ?? "Google"), під яким ти ввійшов у Luno. Додай у неї MP3 або FLAC і натисни «Оновити»."
+    }
+}
+
 actor DriveClient {
+    #if DEBUG
+    /// The tests put a client with prepared answers here.
+    nonisolated(unsafe) static var shared = DriveClient()
+    #else
     static let shared = DriveClient()
+    #endif
     private typealias Vault = ServerKeychain<DriveSession>
 
     private let network: URLSession
@@ -169,14 +189,16 @@ actor DriveClient {
     /// Files that could not be read. They are tried again after the next start of the app.
     private var broken = Set<String>()
 
-    init(transport: URLSessionConfiguration? = nil) {
+    /// `kept` uses the Keychain with a prepared transport too, so a test can start the app again.
+    init(transport: URLSessionConfiguration? = nil,kept: Bool = false) {
         let config = transport ?? .ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         network = URLSession(configuration:config,delegate:JFEndpoint(),delegateQueue:nil)
-        persistent = transport == nil
-        let saved = transport == nil ? Vault.read() : nil
+        let stored = transport == nil || kept
+        persistent = stored
+        let saved = stored ? Vault.read() : nil
         current = saved
         if let saved { token.set(saved.access,saved.expires) }
     }
@@ -340,7 +362,7 @@ actor DriveClient {
     private func files(_ condition: String,limit: Int = 20_000) async throws -> [DriveFile] {
         var all = [DriveFile](), next: String?
         repeat {
-            var query = ["q":condition,"pageSize":"1000","orderBy":"name","spaces":"drive",
+            var query = ["q":condition,"pageSize":"1000","orderBy":"folder,name","spaces":"drive",
                          "fields":"nextPageToken,files(id,name,mimeType,size,md5Checksum,modifiedTime)"]
             query["pageToken"] = next
             let page: Page = try await get("files",query,token:try await active().access)
@@ -351,9 +373,11 @@ actor DriveClient {
         return all
     }
 
-    func folders(in parent: String) async throws -> [DriveFile] {
+    /// Asked anew every time, so a folder that was made a moment ago is there. Folders come before files.
+    func look(in parent: String) async throws -> DriveShelf {
         guard parent == "root" || DriveFile.valid(parent) else { throw DriveIssue.invalid }
-        return try await files("'\(parent)' in parents and mimeType = '\(DriveFile.folderType)' and trashed = false",limit:2000).filter { DriveFile.valid($0.id) }
+        let all = try await files("'\(parent)' in parents and trashed = false",limit:3000)
+        return DriveShelf(folders:all.filter { $0.isFolder && DriveFile.valid($0.id) },songs:all.filter { $0.ext != nil }.count)
     }
 
     /// Every sound file in the folder and in the folders inside it.

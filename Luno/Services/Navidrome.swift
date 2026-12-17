@@ -71,6 +71,8 @@ struct DriveProvider: MusicProvider {
     private var book = OwnBook([])
     private var silentUntil: Date?
     private var work: Task<Void,Never>?
+    /// Only the newest reading may change the list.
+    private var round = 0
     private let file: URL?
     private let life: Double
     private let silence: String
@@ -94,6 +96,7 @@ struct DriveProvider: MusicProvider {
         guard scope != self.scope else { return }
         work?.cancel()
         work = nil
+        round += 1
         syncing = false
         problem = nil
         silentUntil = nil
@@ -123,18 +126,31 @@ struct DriveProvider: MusicProvider {
         work = Task { [weak self] in await self?.load() }
     }
 
+    /// Another folder was chosen: the songs of the old one go at once, also when they are being read right now.
+    func restart() {
+        work?.cancel()
+        round += 1
+        syncing = false
+        silentUntil = nil
+        show([],nil)
+        if let file { try? FileManager.default.removeItem(at:file) }
+        sync()
+    }
+
     func load() async {
-        guard let scope, !syncing else { return }
+        guard let scope, !syncing, !Task.isCancelled else { return }
+        round += 1
+        let mine = round
         syncing = true
         problem = nil
-        defer { if self.scope == scope { syncing = false } }
+        defer { if round == mine { syncing = false } }
         do {
             var more = true, first = true
             while more {
                 let part = try await read(scope,tracks,first) { number in
-                    Task { @MainActor [weak self] in if self?.syncing == true { self?.count = number } }
+                    Task { @MainActor [weak self] in if self?.syncing == true, self?.round == mine { self?.count = number } }
                 }
-                guard !Task.isCancelled, self.scope == scope else { return }
+                guard !Task.isCancelled, round == mine else { return }
                 let list = part.tracks
                 more = part.more
                 first = false
@@ -151,7 +167,7 @@ struct DriveProvider: MusicProvider {
                 }.value
             }
         } catch {
-            guard !Task.isCancelled, self.scope == scope else { return }
+            guard !Task.isCancelled, round == mine else { return }
             // The old list stays: the computer may only be asleep.
             count = tracks.count
             problem = (error as? SubsonicIssue)?.localizedDescription ?? (error as? DriveIssue)?.localizedDescription ?? silence
@@ -241,9 +257,10 @@ struct ServerLibrary: View {
                     TrackList(items:page)
                     if shown < found.count { Button("Показати ще") { shown += 200 }.buttonStyle(.bordered) }
                     if found.isEmpty, !index.syncing, index.problem == nil {
-                        Text(!filter.isEmpty ? "Такої пісні тут немає." : drive ? "У цій папці поки немає музики. Додай файли на Google Drive й онови каталог." :
+                        Text(!filter.isEmpty ? "Такої пісні тут немає." : drive ? "У папці «\(model.drive?.folderName ?? "")» поки немає музики. " + DriveShelf.hint(model.drive?.name) :
                             "На сервері поки немає музики. Додай файли в папку Navidrome й онови каталог.")
                             .font(.subheadline).foregroundStyle(.secondary)
+                        if filter.isEmpty { Button("Оновити") { index.sync() }.buttonStyle(.bordered).disabled(!model.online) }
                     }
                 }
             }.padding(17)
@@ -256,7 +273,7 @@ struct ServerLibrary: View {
             found = await Task.detached(priority:.userInitiated) { ServerLibrary.select(all,words) }.value
             shown = 100
         }
-        .onAppear { if model.online, index.old { index.sync() } }
+        .onAppear { if model.online, index.old || index.tracks.isEmpty { index.sync() } }
     }
 }
 
