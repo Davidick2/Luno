@@ -54,6 +54,10 @@ final class DriveTests: XCTestCase {
         XCTAssertEqual(DriveClient.issue(403,body("insufficientFilePermissions")),.denied)
         XCTAssertEqual(DriveClient.issue(429,Data()),.quota)
         XCTAssertEqual(DriveClient.issue(503,Data()),.unavailable)
+        XCTAssertEqual(DriveClient.issue(404,Data()),.gone)
+        XCTAssertTrue(DriveClient.fits(40_000_000,free:1_000_000_000))
+        XCTAssertFalse(DriveClient.fits(900_000_000,free:1_000_000_000))
+        XCTAssertTrue(DriveClient.fits(40_000_000,free:nil))
     }
 
     /// Folder, folders inside it, several pages, tags, a file that is added later, and the playlist that finds it.
@@ -76,7 +80,7 @@ final class DriveTests: XCTestCase {
         XCTAssertEqual(Set(index.tracks.map(\.id)),["gd-file-pulse","gd-file-coast"],"Documents and videos are no music")
         let pulse = try XCTUnwrap(index.track("gd-file-pulse")), coast = try XCTUnwrap(index.track("gd-file-coast"))
         XCTAssertTrue(pulse.isDrive && pulse.audio.lossless && !pulse.local)
-        XCTAssertFalse(pulse.canDownload)
+        XCTAssertTrue(pulse.canDownload,"The listener may save this song")
         XCTAssertEqual(pulse.duration,2,accuracy:0.1)
         XCTAssertEqual(coast.duration,2,accuracy:0.2)
         XCTAssertTrue(coast.audio.lossless,"ALAC in an M4A file")
@@ -203,6 +207,110 @@ final class DriveTests: XCTestCase {
         try await wait("the empty folder") { !index.syncing && index.date != nil && index.tracks.isEmpty }
         XCTAssertNil(index.problem)
         await later.logout()
+    }
+
+    /// Airplane mode: only the song the listener saved is on the iPhone, it sounds without any answer from Google, also after a restart.
+    @MainActor func testOneChosenSongIsSavedAndPlaysWithoutTheNetwork() async throws {
+        DriveFixture.state.set { $0.bare = true; $0.made = true }
+        let client = makeClient(), usual = DriveClient.shared, index = ServerIndex.drive
+        DriveClient.shared = client
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), store = MediaStore(root:root)
+        try store.prepare()
+        var app = AppModel(store:store,monitorNetwork:false,systemControls:false)
+        defer {
+            app.catalog.close()
+            app.engine.reset()
+            index.attach(nil)
+            DriveClient.shared = usual
+            try? FileManager.default.removeItem(at:root)
+        }
+        func wait(_ what: String,_ done: () -> Bool) async throws {
+            let limit = ContinuousClock.now.advanced(by:.seconds(15))
+            while !done() && ContinuousClock.now < limit { try await Task.sleep(for:.milliseconds(25)) }
+            XCTAssertTrue(done(),what + " " + (app.notice ?? "") + " " + (index.problem ?? ""))
+        }
+        func stored() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath:root.appendingPathComponent("Audio").path) }
+
+        let account = try await signIn(client)
+        app.useDrive(account)
+        try await app.chooseDrive("folder-luno","Luno Music")
+        try await wait("the songs are listed") { !index.syncing && index.tracks.count == 2 }
+        let mp3 = try XCTUnwrap(index.track("gd-file-control")), flac = try XCTUnwrap(index.track("gd-file-pulse"))
+        XCTAssertTrue(mp3.canDownload && flac.canDownload)
+        XCTAssertEqual(try stored(),[],"Reading the folder saves nothing")
+
+        // A file that arrived broken is not kept and is no offline song.
+        DriveFixture.state.set { $0.damaged = true }
+        app.download(flac)
+        try await wait("the broken file is refused") { !app.downloading.contains(flac.id) }
+        XCTAssertEqual(app.notice,DriveIssue.damaged.localizedDescription)
+        XCTAssertFalse(app.resolved(flac).local)
+        XCTAssertEqual(try stored(),[])
+
+        // A file that was deleted from the Drive meanwhile.
+        DriveFixture.state.set { $0.damaged = false; $0.deleted = true }
+        app.download(flac)
+        try await wait("the missing file is named") { !app.downloading.contains(flac.id) }
+        XCTAssertEqual(app.notice,DriveIssue.gone.localizedDescription)
+        XCTAssertEqual(try stored(),[])
+        DriveFixture.state.set { $0.deleted = false }
+        app.notice = nil
+
+        // One song is chosen, only this one is saved, byte for byte.
+        app.download(flac)
+        XCTAssertTrue(app.downloading.contains(flac.id))
+        try await wait("the song is saved") { !app.downloading.contains(flac.id) }
+        XCTAssertNil(app.notice)
+        let saved = app.resolved(flac), file = try XCTUnwrap(store.file(for:saved))
+        XCTAssertEqual(try Data(contentsOf:file),try Data(contentsOf:XCTUnwrap(Bundle(for:DriveTests.self).url(forResource:"Pulse",withExtension:"flac"))))
+        XCTAssertEqual(try stored().count,1,"The other song stays on the Drive")
+        XCTAssertTrue(saved.local && saved.isDrive && saved.audio.lossless)
+        XCTAssertFalse(app.resolved(mp3).local)
+        XCTAssertEqual(try file.resourceValues(forKeys:[.isExcludedFromBackupKey]).isExcludedFromBackup,true)
+
+        // No network from here on, and the app starts again.
+        DriveFixture.state.set { $0.silent = true }
+        app.setOffline(true)
+        app.catalog.close()
+        app.engine.reset()
+        app = AppModel(store:store,monitorNetwork:false,systemControls:false)
+        XCTAssertFalse(app.online)
+        app.useDrive(await client.account())
+        XCTAssertEqual(index.tracks.count,2,"The list of the folder is still there")
+        XCTAssertEqual(app.visible.map(\.id),[flac.id],"The library shows what plays without the network")
+        XCTAssertFalse(app.playable(mp3))
+        let media = DriveFixture.state.value.media
+        app.play(flac,among:index.tracks)
+        try await wait("the saved song sounds offline") { app.engine.selected == flac.id && app.engine.time > 0.3 }
+        app.engine.pause()
+        XCTAssertEqual(DriveFixture.state.value.media,media,"Google is not asked")
+        XCTAssertNotNil(app.ownTrack(for:SongReference(title:saved.title,artist:saved.artist,link:"https://example.invalid/p",suffix:-1,durationMS:Int(saved.duration * 1000))),
+                        "A playlist finds the saved song too")
+
+        // Back online the copy can go again. The song itself stays in the folder and streams.
+        DriveFixture.state.set { $0.silent = false }
+        app.setOffline(false)
+        app.engine.reset()
+        app.remove(app.resolved(flac),onlyCopy:true)
+        XCTAssertEqual(try stored(),[])
+        XCTAssertFalse(app.resolved(flac).local)
+        XCTAssertTrue(app.playable(flac) && app.resolved(flac).canDownload)
+
+        // A saved song outlives the sign-out.
+        app.download(flac)
+        try await wait("saved again") { app.resolved(flac).local }
+        await app.disconnectDrive()
+        let mine = try XCTUnwrap(app.library.tracks[flac.id])
+        XCTAssertTrue(app.playable(mine))
+        XCTAssertNotNil(store.file(for:mine))
+
+        // A song that was played with 2.17 can be saved as well.
+        var old = mp3
+        old.canDownload = false
+        var state = app.library
+        state.add(old)
+        try store.save(state)
+        XCTAssertEqual(try store.load().tracks[mp3.id]?.canDownload,true)
     }
 
     @MainActor func testSoundInRangesSeekingAndRenewal() async throws {
@@ -351,7 +459,7 @@ final class DriveTests: XCTestCase {
 /// Answers in the form of Google's documentation.
 private final class DriveFixture: URLProtocol, @unchecked Sendable {
     struct State {
-        var challenge = "", life = 3600, renewals = 0, later = false, silent = false, revoked = false, whole = false, bare = false, made = false
+        var challenge = "", life = 3600, renewals = 0, later = false, silent = false, revoked = false, whole = false, bare = false, made = false, damaged = false, deleted = false
         var media = [String:Int]()
     }
     final class Box: @unchecked Sendable {
@@ -437,9 +545,14 @@ private final class DriveFixture: URLProtocol, @unchecked Sendable {
         }
         let id = url.lastPathComponent
         let (name,ending,type) = id == "file-coast" ? ("Coast","m4a","audio/mp4") : id == "file-control" ? ("Control","mp3","audio/mpeg") : ("Pulse","flac","audio/flac")
-        guard query("alt") == "media", ["file-pulse","file-coast","file-later","file-control"].contains(id),
+        guard ["file-pulse","file-coast","file-later","file-control"].contains(id),
               let source = Bundle(for:DriveTests.self).url(forResource:name,withExtension:ending),
               var bytes = try? Data(contentsOf:source) else { return fail() }
+        if state.deleted { return json(["error":["code":404,"errors":[["reason":"notFound"]]]],404) }
+        if query("fields") == "size,md5Checksum" {
+            return json(["size":String(bytes.count),"md5Checksum":Insecure.MD5.hash(data:bytes).map { String(format:"%02x",$0) }.joined()])
+        }
+        guard query("alt") == "media" else { return fail() }
         // The same sound without names inside: only the name of the file tells what it is.
         if id == "file-later" {
             for (name,other) in [("title=Pulse","xitle=Pulse"),("artist=Luno","xrtist=Luno")] {
@@ -447,6 +560,7 @@ private final class DriveFixture: URLProtocol, @unchecked Sendable {
             }
         }
         Self.state.set { $0.media[id,default:0] += 1 }
+        if state.damaged, request.value(forHTTPHeaderField:"Range") == nil { bytes[bytes.count / 2] ^= 0xff }
         guard let range = request.value(forHTTPHeaderField:"Range"), range.hasPrefix("bytes=") else {
             Self.state.set { $0.whole = true }
             return send(url,200,bytes,["Content-Type":type])
