@@ -176,6 +176,13 @@ final class AppModel: ObservableObject {
         refreshSources()
     }
 
+    /// The folder stays chosen after a restart. The songs of another folder never stand for the new one.
+    func chooseDrive(_ id: String, _ name: String) async throws {
+        let old = drive?.folder
+        useDrive(try await DriveClient.shared.choose(folder: id, name: name))
+        if old == id { ServerIndex.drive.sync() } else { ServerIndex.drive.restart() }
+    }
+
     func disconnectDrive() async {
         disconnect(scope: drive?.scope)
         useDrive(nil)
