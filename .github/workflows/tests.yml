@@ -3,21 +3,27 @@ run-name: Luno Simulator · ${{ github.run_number }}
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac for the tests
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel, macos-26]
 
 permissions:
   contents: read
 
 concurrency:
-  group: luno-ios-simulator
+  group: luno-ios-simulator-${{ inputs.runner }}
   cancel-in-progress: false
 
 jobs:
   simulator:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    timeout-minutes: 17
+    timeout-minutes: 40
     steps:
       - name: Check out private source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
