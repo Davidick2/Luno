@@ -1,5 +1,6 @@
 import AVFoundation
 import CryptoKit
+import SwiftUI
 import XCTest
 @testable import Luno
 
@@ -78,7 +79,7 @@ final class DriveTests: XCTestCase {
         XCTAssertFalse(pulse.canDownload)
         XCTAssertEqual(pulse.duration,2,accuracy:0.1)
         XCTAssertEqual(coast.duration,2,accuracy:0.2)
-        XCTAssertFalse(coast.audio.lossless)
+        XCTAssertTrue(coast.audio.lossless,"ALAC in an M4A file")
         XCTAssertEqual(pulse.source,"Google Drive")
 
         func song(_ title: String,_ artist: String = "HARDX, NX!ZE") -> SongReference {
@@ -118,6 +119,18 @@ final class DriveTests: XCTestCase {
         XCTAssertNil(gone)
     }
 
+    /// The folder screen as the listener sees it, for a look with the other views.
+    @MainActor private func shot(_ name: String,_ app: AppModel) async throws {
+        let window = UIWindow(windowScene:try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.overrideUserInterfaceStyle = .dark
+        window.rootViewController = UIHostingController(rootView:NavigationStack { DriveFolders(id:"root",name:"Мій диск") }.lunoAccent().environmentObject(app))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        try await Task.sleep(for:.milliseconds(1500))
+        let image = UIGraphicsImageRenderer(bounds:window.bounds).image { _ in window.drawHierarchy(in:window.bounds,afterScreenUpdates:true) }
+        try XCTUnwrap(image.pngData()).write(to:URL.documentsDirectory.appendingPathComponent("luno-\(name).png"))
+    }
+
     /// The whole way of the listener: no folder yet, the folder is made, refreshed, chosen, kept after a restart, and its MP3 and FLAC sound.
     @MainActor func testANewFolderIsFoundChosenKeptAndPlayed() async throws {
         DriveFixture.state.set { $0.bare = true }
@@ -147,7 +160,9 @@ final class DriveTests: XCTestCase {
         XCTAssertEqual(shelf.note,"Тут поки немає ні папок, ні музики.")
         XCTAssertTrue(DriveShelf.hint(account.name).contains(account.name),"The listener sees which account is asked")
 
+        try await shot("folders-empty",app)
         DriveFixture.state.set { $0.made = true }
+        try await shot("folders",app)
         shelf = try await client.look(in:"root")
         let folder = try XCTUnwrap(shelf.folders.first)
         XCTAssertEqual(shelf.folders.map(\.name),["Luno Music"],"A folder made a moment ago is there after a refresh")
