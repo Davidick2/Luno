@@ -203,8 +203,9 @@ struct DriveFolders: View {
     let id: String
     let name: String
     @EnvironmentObject private var model: AppModel
-    @State private var folders = [DriveFile]()
-    @State private var loading = true
+    @Environment(\.scenePhase) private var phase
+    @State private var shelf: DriveShelf?
+    @State private var loading = false
     @State private var problem: String?
     var body: some View {
         List {
@@ -212,31 +213,38 @@ struct DriveFolders: View {
                 Button { choose() } label: { Label("Вибрати «\(name)»",systemImage:"checkmark.circle.fill").font(.body.weight(.semibold)) }
             } footer: { Text("Luno прочитає музику в цій папці та в усіх папках усередині.") }
             Section {
-                if loading { ProgressView() }
                 if let problem { Text(problem).foregroundStyle(.orange) }
-                ForEach(folders,id:\.id) { folder in
+                ForEach(shelf?.folders ?? [],id:\.id) { folder in
                     NavigationLink { DriveFolders(id:folder.id,name:folder.name) } label: { Label(folder.name,systemImage:"folder") }
                 }
-                if !loading, folders.isEmpty, problem == nil { Text("Усередині немає інших папок.").foregroundStyle(.secondary) }
-            }
+                if problem == nil, let note = shelf?.note { Text(note).foregroundStyle(.secondary) }
+                Button { Task { await look() } } label: { HStack { Text("Оновити"); if loading { Spacer(); ProgressView() } } }.disabled(loading)
+            } footer: { Text("Не бачиш своєї папки? " + DriveShelf.hint(model.drive?.name)) }
         }
+        .refreshable { await look() }
         .scrollContentBackground(.hidden).background { MusicBackdrop() }
         .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
         .overlay(alignment:.bottom) {
             if model.drive?.folder == id { Text("Цю папку вибрано").font(.footnote.bold()).padding(12).background(.thinMaterial,in:Capsule()).padding() }
         }
-        .task {
-            do { folders = try await DriveClient.shared.folders(in:id) }
-            catch { if !Task.isCancelled { problem = (error as? DriveIssue ?? .unavailable).localizedDescription } }
-            loading = false
-        }
+        .task { await look() }
+        // Back from the Drive app, where the folder was made or filled.
+        .onChange(of:phase) { _,now in if now == .active, shelf != nil { Task { await look() } } }
+    }
+
+    private func look() async {
+        guard !loading else { return }
+        loading = true
+        defer { loading = false }
+        do { shelf = try await DriveClient.shared.look(in:id); problem = nil }
+        catch { if !Task.isCancelled { problem = (error as? DriveIssue ?? .unavailable).localizedDescription } }
     }
 
     private func choose() {
         Task {
             do {
-                model.useDrive(try await DriveClient.shared.choose(folder:id,name:name))
-                ServerIndex.drive.sync()
+                try await model.chooseDrive(id,name)
+                problem = nil
             } catch { problem = (error as? DriveIssue ?? .storage).localizedDescription }
         }
     }
