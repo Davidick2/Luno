@@ -1,4 +1,24 @@
 import Foundation
+
+/// Read only the top level of the app's own File Sharing directory.
+enum USBInbox {
+    static let key = "luno.usb.completed.v1"
+    static func stamp(_ file: URL) -> String? {
+        guard ["flac","m4a","alac","mp3","aac","wav","aiff"].contains(file.pathExtension.lowercased()),
+              !file.lastPathComponent.hasPrefix("."),
+              let attrs = try? FileManager.default.attributesOfItem(atPath:file.path),
+              attrs[.type] as? FileAttributeType == .typeRegular,
+              let bytes = attrs[.size] as? NSNumber, bytes.int64Value > 0,
+              let modified = attrs[.modificationDate] as? Date else { return nil }
+        return "\(bytes)-\(modified.timeIntervalSince1970)"
+    }
+    static func snapshot(_ folder: URL) -> [URL:String] {
+        let files = try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)
+        var result = [URL:String]()
+        for file in files ?? [] { result[file] = stamp(file) }
+        return result
+    }
+}
 import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers

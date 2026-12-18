@@ -142,12 +142,14 @@ final class AppModel: ObservableObject {
             monitor.pathUpdateHandler = { [weak self] path in
                 let reachable = path.status != .unsatisfied, expensive = path.isExpensive
                 Task { @MainActor in
-                    self?.connected = reachable
-                    self?.engine.expensive = expensive
-                    if reachable {
-                        self?.catalog.reconnect()
-                        self?.engine.networkReturned()
-                    } else { self?.connectionLost() }
+                    guard let self else { return }
+                    let wasOnline = self.online
+                    self.connected = reachable
+                    self.engine.expensive = expensive
+                    if self.online {
+                        if !wasOnline { self.catalog.reconnect(); self.reviewPlaylists() }
+                        self.engine.networkReturned()
+                    } else if wasOnline { self.connectionLost() }
                 }
             }
             monitor.start(queue: DispatchQueue(label: "luno.connection"))
@@ -199,6 +201,8 @@ final class AppModel: ObservableObject {
     /// Compares every saved playlist with the sources of this moment. Nothing in the playlists themselves changes.
     func reviewPlaylists() {
         sources += 1
+        // A temporary loss of service must not erase the last online inventory.
+        guard online else { return }
         PlaylistAudit.shared.review(Array(SpotifyShelf.index.lists.prefix(6))) { sourceState(of: $0) == .ready }
     }
 
@@ -236,6 +240,7 @@ final class AppModel: ObservableObject {
 
     /// What can be said about a song at once: an own file, the own server, a known open source or nothing.
     func sourceState(of song: SongReference) -> SourceState {
+        guard online else { return ownTrack(for: song)?.local == true ? .ready : .missing }
         let known = SourceBook.shared.state(song)
         guard known != .ready else { return known }
         return ownTrack(for: song) == nil ? known : .ready
@@ -309,7 +314,22 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func importFiles(_ urls: [URL]) async {
+    func importUSB() async {
+        guard !locked, importing == nil else { return }
+        let folder = URL.documentsDirectory
+        let defaults = UserDefaults.standard
+        let done = defaults.dictionary(forKey: USBInbox.key) as? [String:String] ?? [:]
+        let first = await Task.detached(priority:.utility) { USBInbox.snapshot(folder) }.value
+        let pending = first.filter { done[$0.key.lastPathComponent] != $0.value }
+        guard !pending.isEmpty else { return }
+        do { try await Task.sleep(for:.seconds(3)) } catch { return }
+        let second = await Task.detached(priority:.utility) { USBInbox.snapshot(folder) }.value
+        let stable = pending.filter { second[$0.key] == $0.value }
+        guard !Task.isCancelled, !stable.isEmpty else { return }
+        await importFiles(stable.keys.sorted { $0.path < $1.path }, usb:stable)
+    }
+
+    func importFiles(_ urls: [URL], usb: [URL:String] = [:]) async {
         guard importing == nil, !locked else { return }
         defer { importing = nil }
         let audio = urls.filter { $0.pathExtension.lowercased() != "lrc" }
@@ -327,7 +347,13 @@ final class AppModel: ObservableObject {
             if Task.isCancelled { return }
             importing = "Імпорт \(i + 1) з \(audio.count)"
             do {
+                if let expected = usb[url], USBInbox.stamp(url) != expected { continue }
                 let item = try await store.importFile(url)
+                if let expected = usb[url], USBInbox.stamp(url) != expected {
+                    if let file = store.file(for:item) { try? FileManager.default.removeItem(at:file) }
+                    try? FileManager.default.removeItem(at:store.art(item.id))
+                    continue
+                }
                 let stem = key(url)
                 if recordings[stem]?.count == 1, let pairs = selected[stem], pairs.count == 1,
                    (try? await store.importLyrics(from:pairs[0],for:item.id)) != nil { used += 1 }
@@ -341,6 +367,12 @@ final class AppModel: ObservableObject {
                     return
                 }
                 library = next
+                if let stamp = usb[url] {
+                    let defaults = UserDefaults.standard
+                    var completed = defaults.dictionary(forKey: USBInbox.key) as? [String:String] ?? [:]
+                    completed[url.lastPathComponent] = stamp
+                    defaults.set(completed, forKey:USBInbox.key)
+                }
             } catch { failed.append(url.lastPathComponent) }
         }
         var messages = [String]()
@@ -583,10 +615,15 @@ final class AppModel: ObservableObject {
     }
 
     func setOffline(_ enabled: Bool) {
+        let changed = library.offline != enabled
         library.offline = enabled
         if enabled {
             NotificationCenter.default.post(name: Notification.Name("LunoLocalWillPlay"), object: nil)
             stopNetworking()
+        } else if changed && online {
+            catalog.reconnect()
+            engine.networkReturned()
+            reviewPlaylists()
         }
         save()
     }
@@ -597,6 +634,7 @@ final class AppModel: ObservableObject {
         for task in downloads.values { task.cancel() }
         artTask?.cancel()
         nextSong.cancel()
+        engine.prepare(nil, store: store, network: false)
         catalog.disconnect()
     }
 
@@ -737,9 +775,10 @@ final class AppModel: ObservableObject {
     /// The listener's own file, a lossless recording played before or a copy on an own server.
     private func ownCopy(of song: SongReference) async -> Track? {
         if let mine = ownTrack(for: song) { return mine }
+        guard online else { return nil }
         let played = library.tracks.values.filter { !$0.local && playable($0) && ($0.remoteID != nil || OpenLossless.owns($0)) }
         let known = SongIndex.localMatches([], songs: [song], server: played)[song.id]
-        guard online, servers.connected else { return known }
+        guard servers.connected else { return known }
         // A read list answers for the own server, only Jellyfin still has to be asked.
         if jellyfinOnly == nil, ServerIndex.shared.date != nil { return known }
         let servers = jellyfinOnly ?? self.servers, key = "\(servers.jellyfin ?? "")|\(servers.subsonic ?? "")|\(song.key)"

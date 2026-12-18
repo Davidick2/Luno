@@ -428,14 +428,17 @@ struct SourceMark: View {
     @ObservedObject var book: SourceBook
     @EnvironmentObject private var model: AppModel
     private var name: String {
+        if let file = model.ownTrack(for:song) { return file.local ? "На iPhone" : file.source }
         if let source = SongSource(song.open), source.enabled { return source.service == .jamendo ? OpenJamendo.source : "Audius" }
-        return model.ownTrack(for:song)?.source ?? book.track(song)?.source ?? "Мій файл"
+        return book.track(song)?.source ?? "Мій файл"
     }
     var body: some View {
         switch model.sourceState(of:song) {
         case .ready:
             Label(name,systemImage:"checkmark.circle.fill").font(.caption2).foregroundStyle(.tint)
-        case .missing: Label("Недоступна: немає аудіоджерела",systemImage:"speaker.slash").font(.caption2).foregroundStyle(.orange)
+        case .missing:
+            Label(model.online ? "Немає аудіоджерела" : "Не збережено на iPhone",
+                  systemImage:model.online ? "speaker.slash" : "wifi.slash").font(.caption2).foregroundStyle(.orange)
         case .unknown: Label("Аудіоджерело ще не знайдено",systemImage:"questionmark.circle").font(.caption2).foregroundStyle(.secondary)
         }
     }

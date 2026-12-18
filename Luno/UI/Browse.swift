@@ -549,13 +549,19 @@ private struct MoreOpenMusic: View {
             }
         }
         .task(id:query) {
-            songs = []; stations = []
+            songs = []
             try? await Task.sleep(for:.milliseconds(700))
             guard !Task.isCancelled else { return }
-            async let radio = try? await RadioBrowser.shared.search(query)
             let open = (try? await OpenJamendo.search(query)) ?? []
-            let air = await radio ?? []
-            if !Task.isCancelled { songs = open; stations = air }
+            if !Task.isCancelled { songs = open }
+        }
+        // A slow music catalogue must not hold back a station that has already answered.
+        .task(id:query) {
+            stations = []
+            try? await Task.sleep(for:.milliseconds(700))
+            guard !Task.isCancelled else { return }
+            let air = (try? await RadioBrowser.shared.search(query)) ?? []
+            if !Task.isCancelled { stations = air }
         }
     }
 }

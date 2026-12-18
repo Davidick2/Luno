@@ -49,7 +49,7 @@ struct SongSession: Identifiable {
 
     /// Where the song starts: after a restart of the app or a lost connection.
     private(set) var resume = 0.0
-    /// Set by the app: nothing can start without a connection.
+    /// Remote sources need a connection. Local copies can play without one.
     var online: () -> Bool = { true }
     /// Files and own servers, the best copy of the song.
     var copy: (SongReference) async -> Track? = { _ in nil }
@@ -108,6 +108,7 @@ struct SongSession: Identifiable {
     /// A file or a stream of the library takes over.
     func close() {
         guard song != nil else { return }
+        dropped = nil
         halt()
         songs = []
         original = []
@@ -137,6 +138,7 @@ struct SongSession: Identifiable {
 
     func pause() {
         guard song != nil else { return }
+        dropped = nil
         wanted = false
         clock.stop()
         if track == nil { work?.cancel(); engine?.keepAlive(false) }
@@ -198,19 +200,33 @@ struct SongSession: Identifiable {
 
     /// Without a connection a song that was still being looked for continues later.
     func disconnect(_ now: Date = Date()) {
+        ahead?.cancel()
+        nextFile = nil
         // The engine plays from its buffer and waits for the network by itself.
-        guard track == nil, wanted else { return }
+        if track != nil {
+            if !online() { lookAhead() }
+            return
+        }
+        guard wanted else { return }
         dropped = now
         show(at:clock.seconds)
     }
 
     /// The listener switched Luno to offline: a stream stops at once, a file plays on.
     func dropStream() {
+        dropped = nil
         guard let track, !track.local else { return }
-        show(at:clock.seconds)
+        // A copy may have finished downloading while its stream was playing.
+        if !online(), wanted {
+            step = 0
+            resume = clock.seconds
+            begin()
+        } else { show(at:clock.seconds) }
     }
 
     func reconnect(_ now: Date = Date()) {
+        guard online() else { return }
+        if track != nil { lookAhead(); return }
         guard let dropped else { return }
         self.dropped = nil
         if song != nil, track == nil, now.timeIntervalSince(dropped) < 180 { play() }
@@ -263,17 +279,25 @@ struct SongSession: Identifiable {
 
     private func begin() {
         guard let song else { return }
+        dropped = nil
         // Every start may use every copy again: the last failure could have been the connection.
         tried = []
         let from = resume
         show(at:from)
         save()
         guard online() else {
-            note = "Немає мережі. Торкнися «Відтворити», коли вона з’явиться."
+            note = "Немає копії на iPhone. Під’єднайся до мережі або вибери завантажений трек."
             // A saved file needs no network.
             work = Task { [weak self] in
-                guard let file = await self?.copy(song), file.local, !Task.isCancelled else { return }
-                self?.launch(file,song)
+                guard let self, !Task.isCancelled else { return }
+                let file = await self.copy(song)
+                guard !Task.isCancelled else { return }
+                if let file, file.local {
+                    self.note = ""
+                    self.launch(file,song)
+                } else if self.step != 0 {
+                    self.nothing()
+                }
             }
             return
         }
@@ -299,8 +323,8 @@ struct SongSession: Identifiable {
     }
 
     private func find(_ song: SongReference,_ used: Set<String>) async -> Track? {
-        if let file = await copy(song), !used.contains(file.id) { return file }
-        guard !Task.isCancelled else { return nil }
+        if let file = await copy(song), !used.contains(file.id), file.local || online() { return file }
+        guard !Task.isCancelled, online() else { return nil }
         if let open = direct(song), !used.contains(open.id) { return open }
         return await spare(song,used)
     }
@@ -353,12 +377,16 @@ struct SongSession: Identifiable {
     }
 
     private var prepared: Next? {
-        guard let nextFile, songs.indices.contains(nextFile.index), songs[nextFile.index].key == nextFile.key else { return nil }
+        guard let nextFile, nextFile.track.local || online(), songs.indices.contains(nextFile.index),
+              songs[nextFile.index].key == nextFile.key else { return nil }
         return nextFile
     }
 
     /// The copy that comes next, so the engine can open it before this one ends.
-    var following: Track? { loop == .one ? track : prepared?.track }
+    var following: Track? {
+        if loop == .one { return track?.local == true || online() ? track : nil }
+        return prepared?.track
+    }
 
     private func advance(to found: Next) {
         index = found.index
@@ -372,7 +400,11 @@ struct SongSession: Identifiable {
 
     func fileEnded() {
         guard let file = track, let song else { return }
-        if loop == .one { resume = 0; launch(file,song) }
+        if loop == .one {
+            resume = 0
+            if file.local || online() { launch(file,song) }
+            else { step = 0; begin() }
+        }
         else if let found = prepared { advance(to:found) }
         else if canGoForward { next() }
         else { resume = 0; show(at:0); save() }

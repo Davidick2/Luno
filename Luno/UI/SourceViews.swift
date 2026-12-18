@@ -36,8 +36,9 @@ struct AbsentLayer: View {
                     if card.searching {
                         HStack(spacing:10) { ProgressView(); Text("Шукаю аудіоджерело…").font(.subheadline) }.frame(minHeight:44)
                     } else {
-                        Text(card.asked ? "Щойно перевірено: жодне підключене джерело не має цього запису." : "Ця пісня поки недоступна: жодне підключене джерело її не має.")
+                        Text(card.asked ? "У підключених джерелах запису не знайдено." : "Для фонового відтворення потрібен аудіофайл або доступний потік.")
                             .font(.subheadline.weight(.semibold))
+                        ArtistPageButton(song:card.song)
                         Text("Вона лишається в плейлисті й сама стане доступною, щойно її файл з’явиться на Google Drive, на твоєму сервері або в Luno.")
                             .font(.footnote).foregroundStyle(.secondary)
                         HStack(spacing:10) {

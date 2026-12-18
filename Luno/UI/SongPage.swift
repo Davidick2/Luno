@@ -293,7 +293,7 @@ struct SongPage: View {
         .sheet(isPresented:$queue) { upcoming.lunoAccent() }
         .sheet(isPresented:$sources) { ReferencePlayer(song:song).lunoAccent() }
         .sheet(isPresented:$buying) {
-            ScrollView { SiteList(title:song.title,artist:song.artist).padding(20).padding(.top,8) }
+            ScrollView { SiteList(title:song.title,artist:song.artist,reference:song).padding(20).padding(.top,8) }
                 .background { MusicBackdrop() }.lunoAccent()
         }
 
@@ -335,7 +335,8 @@ struct SongPage: View {
                     .overlay { if searching { ProgressView().controlSize(.large).tint(.white).padding(22).background(.black.opacity(0.55),in:Circle()) } }
             if catalog.missing {
                 VStack(alignment:.leading,spacing:8) {
-                    Text((catalog.note.isEmpty ? "" : catalog.note + " ") + "Дозволеного аудіоджерела для цієї пісні поки немає. Додай свій файл або під’єднай власний сервер, і вона гратиме у фоні.")
+                    ArtistPageButton(song:song)
+                    Text((catalog.note.isEmpty ? "" : catalog.note + " ") + "Для фонового відтворення в Luno додай файл або під’єднай свій сервер.")
                         .font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
                     HStack(spacing:10) {
                         Button("Додати файл") { model.showImporter = true }.buttonStyle(.borderedProminent).foregroundStyle(.black)

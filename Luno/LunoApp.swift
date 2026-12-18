@@ -39,6 +39,9 @@ private struct LunoSession: View {
             .task { await BackgroundCheck.run(model) }
             #endif
             .task(id: phase) {
+                if phase == .active { await model.importUSB() }
+            }
+            .task(id: phase) {
                 // New songs arrive without a new version of the app.
                 guard phase == .active else { return }
                 try? await Task.sleep(for: .seconds(12))

@@ -97,7 +97,7 @@ struct ReferencePlayer: View {
                             Button("Оновити результати") { rerun += 1 }.font(.subheadline)
                         }
                         Divider()
-                        SiteList(title:song.title,artist:song.artist)
+                        SiteList(title:song.title,artist:song.artist,reference:song)
                     } else { Text("На iPhone немає копії цього треку. Додай файл для офлайн-прослуховування.") }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(20)
             }.background { MusicBackdrop() }

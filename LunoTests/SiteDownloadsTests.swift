@@ -4,6 +4,45 @@ import XCTest
 
 /// Files that the listener downloads with a site's own button.
 final class SiteDownloadsTests: XCTestCase {
+    @MainActor func testReleasePagesKeepTheExactVersion() throws {
+        let tracks = SpotifyShelf.index.lists.prefix(6).flatMap(\.tracks)
+        XCTAssertEqual(Set(tracks.compactMap { ArtistPage.bandcamp($0) }).count, 19)
+        var song = try XCTUnwrap(tracks.first { $0.isrc == "CA5KR2678696" })
+        for track in tracks {
+            for youtube in [true,false] {
+                let url = try XCTUnwrap(ArtistPage.search(track,youtube:youtube))
+                let query = URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first?.value
+                XCTAssertEqual(query, track.artist + " " + track.title + (youtube ? " official audio" : ""))
+            }
+        }
+        XCTAssertEqual(ArtistPage.link(song)?.absoluteString,"https://audiomack.com/dvspair-1/song/easy-money-slowed")
+        song.durationMS = 99000
+        XCTAssertNil(ArtistPage.link(song))
+        song.durationMS = 121618
+        song.isrc = "CA5KR2646831"
+        XCTAssertNil(ArtistPage.link(song))
+        let other = try XCTUnwrap(tracks.first { $0.isrc == "CA5KR2646831" })
+        XCTAssertEqual(ArtistPage.link(other)?.lastPathComponent,"electrosouls-slowed")
+    }
+
+    func testUSBInboxSkipsLinksHiddenEmptyAndNestedItems() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? fm.removeItem(at:root) }
+        let file = root.appendingPathComponent("song.FLAC")
+        try Data([1]).write(to:file)
+        try Data().write(to:root.appendingPathComponent("empty.mp3"))
+        try Data([1]).write(to:root.appendingPathComponent(".hidden.aac"))
+        try Data([1]).write(to:root.appendingPathComponent("song.mp3.exe"))
+        try fm.createDirectory(at:root.appendingPathComponent("folder.wav"),withIntermediateDirectories:true)
+        try fm.createSymbolicLink(at:root.appendingPathComponent("link.mp3"),withDestinationURL:file)
+        let first = USBInbox.snapshot(root)
+        XCTAssertEqual(first.keys.map(\.lastPathComponent),["song.FLAC"])
+        try Data([1,2]).write(to:file)
+        XCTAssertNotEqual(first,USBInbox.snapshot(root))
+    }
+
     private func little(_ value: Int, _ bytes: Int) -> Data { Data((0..<bytes).map { UInt8(truncatingIfNeeded: value >> (8 * min($0, 7))) }) }
 
     /// A ZIP like the ones shops send: stored music and compressed text.

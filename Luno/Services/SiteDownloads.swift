@@ -1,4 +1,5 @@
 import Compression
+import SafariServices
 import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
@@ -304,6 +305,123 @@ private struct SitePage: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {}
 }
 
+/// Artist pages, not stream URLs. The key is the ISRC in the listener's list.
+/// The artist's site decides availability and play limits. Never put these pages in the audio queue.
+enum ArtistPage {
+    static func search(_ song: SongReference, youtube: Bool) -> URL? {
+        var c = URLComponents()
+        c.scheme = "https"
+        c.host = youtube ? "www.youtube.com" : "soundcloud.com"
+        c.path = youtube ? "/results" : "/search/sounds"
+        let query = song.artist + " " + song.title + (youtube ? " official audio" : "")
+        c.queryItems = [URLQueryItem(name:youtube ? "search_query" : "q",value:query)]
+        return c.url
+    }
+
+    static func link(_ song: SongReference) -> URL? {
+        switch OwnBook.code(song.isrc) {
+        case "CA5KR2678696":
+            guard Recording.words(song.artist) == "dvspair",
+                  Recording.words(song.title) == "easy money slowed",
+                  abs(song.seconds - 121.618) < 1 else { return nil }
+            return URL(string:"https://audiomack.com/dvspair-1/song/easy-money-slowed")
+        case "CA5KR2646831":
+            guard Recording.words(song.artist) == "hardx nx ze hrxstal",
+                  Recording.words(song.title) == "electrosouls slowed",
+                  abs(song.seconds - 165.698) < 1 else { return nil }
+            return URL(string:"https://audiomack.com/hardx-4/song/electrosouls-slowed")
+        default: return bandcamp(song)
+        }
+    }
+
+    private static let korzh: [String:(title:String, seconds:Int, slug:String)] = [
+        "FRS182107897": ("Сожжены", 174, "--12"),
+        "FRS182107898": ("Лучший вайб", 238, "--8"),
+        "TCACU1602119": ("Стилево", 110, "--24"),
+        "FRS182107905": ("Балконы", 279, "--2"),
+        "TCABR1318599": ("Зелёный чемодан", 223, "--46"),
+        "TCACU1602130": ("Бессонница - Zest Remix", 176, "remix-by-zest"),
+        "TCADD1744503": ("Пламенный свет", 236, "--30"),
+        "FRS182107902": ("На дому", 172, "--9"),
+        "TCADH1794491": ("Малиновый закат", 177, "--18"),
+        "FRS182107912": ("17 лет", 336, "17"),
+        "TCABR1318590": ("За тобой", 236, "--37"),
+        "TCABR1318588": ("Стань", 188, "--35"),
+        "TCABR1318598": ("Тает дым", 206, "--45"),
+        "TCACU1602128": ("Мой друг", 213, "--26"),
+        "TCADH1794493": ("Напалм", 140, "--20"),
+        "TCABR1318597": ("Эндорфин", 268, "--44"),
+        "TCABR1318589": ("Мотылёк", 236, "--36"),
+        "TCADH1794494": ("Горы по колено", 240, "--21"),
+        "FRS182107911": ("Исключение", 301, "--6"),
+    ]
+
+    static func bandcamp(_ song: SongReference) -> URL? {
+        guard ["макс корж","max korzh"].contains(Recording.words(song.artist)),
+              let code = OwnBook.code(song.isrc), let page = korzh[code],
+              Recording.words(song.title) == Recording.words(page.title),
+              abs(song.seconds - Double(page.seconds)) <= 3 else { return nil }
+        return URL(string:"https://makskorjofficial.bandcamp.com/track/" + page.slug)
+    }
+}
+
+private struct ArtistWebPage: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url:url) }
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+
+struct ArtistPageButton: View {
+    let song: SongReference
+    @EnvironmentObject private var model: AppModel
+    private struct Destination: Identifiable {
+        var id: URL
+    }
+    @State private var destination: Destination?
+    var body: some View {
+        if model.online {
+          VStack(alignment:.leading,spacing:8) {
+           if let page = ArtistPage.link(song) {
+            let audiomack = page.host == "audiomack.com"
+            Button {
+                model.command(.pause)
+                destination = Destination(id:page)
+            } label: {
+                HStack(spacing:12) {
+                    Image(systemName:"play.circle.fill").font(.title)
+                    VStack(alignment:.leading,spacing:3) {
+                        Text("Слухати на сторінці виконавця").font(.subheadline.bold())
+                        Text(audiomack ? "Audiomack · вебплеєр без імпорту" : "Bandcamp у Luno · сторінку треба тримати відкритою")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength:0)
+                    Image(systemName:"chevron.right").font(.caption.bold())
+                }
+                .multilineTextAlignment(.leading).frame(minHeight:48).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+           }
+           Menu {
+               ForEach([true,false],id:\.self) { youtube in
+                   if let url = ArtistPage.search(song,youtube:youtube) {
+                       Button(youtube ? "YouTube" : "SoundCloud") {
+                           model.command(.pause)
+                           destination = Destination(id:url)
+                       }
+                   }
+               }
+           } label: {
+               Label("Шукати у вебплеєрі",systemImage:"magnifyingglass").font(.subheadline.bold()).frame(minHeight:44)
+           }
+          }
+          .sheet(item:$destination) { target in
+                if target.id.host == "makskorjofficial.bandcamp.com" {
+                    SiteBrowser(site:.bandcamp,query:"",page:target.id).lunoAccent()
+                } else { ArtistWebPage(url:target.id) }
+            }
+        }
+    }
+}
+
 struct SiteBrowser: View {
     let site: MusicSite
     let query: String
@@ -318,7 +436,12 @@ struct SiteBrowser: View {
                 button("xmark", "Закрити") { dismiss() }
                 VStack(spacing: 1) {
                     Text(site.rawValue).font(.headline)
-                    Text("Натисни завантаження на сторінці, файл з’явиться в Luno").font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                    if page?.path.hasPrefix("/track/") == true {
+                        Text("Натисни ▶︎ на сайті. Кількість прослуховувань може бути обмежена.")
+                            .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    } else {
+                        Text("Завантажений із сайту файл з’явиться в Luno").font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                    }
                 }.frame(maxWidth: .infinity)
                 button("chevron.backward", "Назад") { session.web.goBack() }
                 button("arrow.clockwise", "Оновити") { session.web.reload() }
@@ -354,6 +477,7 @@ struct SiteBrowser: View {
 struct SiteList: View {
     let title: String
     var artist = ""
+    var reference: SongReference? = nil
     @State private var site: MusicSite?
 
     /// Bandcamp knows "Макс Корж", not "Max Korzh".
@@ -366,6 +490,7 @@ struct SiteList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let reference { ArtistPageButton(song:reference) }
             Text("Завантажити файл").font(.headline)
             Text("Куплений або безплатний файл із цих сайтів одразу стане в бібліотеку. Далі Luno грає саме його: у фоні, офлайн і без відео.")
                 .font(.footnote).foregroundStyle(.secondary)

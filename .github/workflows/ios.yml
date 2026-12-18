@@ -2,6 +2,9 @@ name: Luno iPhone IPA
 run-name: Luno Release · iPhone · ${{ github.run_number }}
 
 on:
+  push:
+    branches: [main]
+    paths: ['Luno.xcodeproj/project.pbxproj']
   workflow_dispatch:
     inputs:
       runner:
@@ -20,7 +23,7 @@ concurrency:
 jobs:
   device:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     env:
       DEVELOPER_DIR: ${{ inputs.runner != 'macos-26' && '/Applications/Xcode_26.3.app/Contents/Developer' || '' }}
     timeout-minutes: 25

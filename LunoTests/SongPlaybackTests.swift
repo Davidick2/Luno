@@ -68,6 +68,88 @@ import XCTest
         XCTAssertEqual(player.track?.source,"Jamendo")
     }
 
+    func testGoingOfflineDropsPreparedStreamAndKeepsLocalOrder() async throws {
+        let (player,started) = player(nil,[:])
+        var remote = song("online")
+        remote.open = "jamendo:214"
+        player.copy = { item in
+            guard ["first","last"].contains(item.title) else { return nil }
+            var file = Track(id:item.title,title:item.title,artist:item.artist)
+            file.fileName = item.title + ".flac"
+            return file
+        }
+        player.spare = { _,_ in XCTFail("No network search for a cached list in airplane mode"); return nil }
+        player.listen(SongSession(songs:[song("first"),remote,song("gap"),song("last")]))
+        try await wait("stream prepared") { player.following?.id == "jamendo-214" }
+        player.online = { false }
+        player.disconnect()
+        try await wait("next local file prepared") { player.following?.id == "last" }
+        player.fileEnded()
+        XCTAssertEqual(started(),["first","last"])
+        XCTAssertEqual(player.songs.count,4)
+        player.previous()
+        try await wait("backwards over both gaps") { started().last == "first" }
+        player.go(1)
+        XCTAssertEqual(player.index,1)
+        XCTAssertFalse(player.wanted)
+        XCTAssertNil(player.track)
+        player.spare = { _,_ in nil }
+        player.online = { true }
+        player.reconnect()
+        player.play()
+        try await wait("online again") { started().last == "jamendo-214" }
+        player.close()
+    }
+
+    func testSwitchToSavedCopyAtCurrentSecond() async throws {
+        let (player,started) = player(nil,[:])
+        var row = song("saved")
+        row.open = "audius:GY4Bl"
+        player.listen(SongSession(songs:[row]))
+        try await wait("stream started") { started() == ["audius-GY4Bl"] }
+        player.clock.seconds = 53.75
+        player.copy = { item in
+            var file = Track(id:"saved",title:item.title,artist:item.artist)
+            file.fileName = "saved.m4a"
+            return file
+        }
+        player.online = { false }
+        player.disconnect()
+        player.dropStream()
+        try await wait("local continuation") { started() == ["audius-GY4Bl","saved"] }
+        XCTAssertEqual(player.clock.seconds,53.75)
+        XCTAssertTrue(player.note.isEmpty)
+        player.close()
+    }
+
+    func testPauseWhilePendingDoesNotRestartAfterReconnection() {
+        let (player,started) = player(nil,["first":["one"]])
+        player.listen(SongSession(songs:[song("first")]))
+        player.online = { false }
+        player.disconnect()
+        player.pause()
+        player.online = { true }
+        player.reconnect()
+        XCTAssertFalse(player.wanted)
+        XCTAssertTrue(started().isEmpty)
+        player.close()
+    }
+
+    func testOpenReferenceIsNotAvailableOfflineWithoutAFile() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let app = AppModel(store:MediaStore(root:root),monitorNetwork:false,systemControls:false)
+        var row = song("remote")
+        row.open = "jamendo:214"
+        XCTAssertEqual(app.sourceState(of:row),.ready)
+        app.connected = false
+        XCTAssertEqual(app.sourceState(of:row),.missing)
+        app.connected = true
+        XCTAssertEqual(app.sourceState(of:row),.ready)
+        app.setOffline(true)
+        XCTAssertEqual(app.sourceState(of:row),.missing)
+    }
+
     func testTheSongSurvivesARestartAndALostConnection() async throws {
         let (defaults,suite) = try store()
         defer { defaults.removePersistentDomain(forName:suite) }
