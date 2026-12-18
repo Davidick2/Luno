@@ -163,8 +163,9 @@ struct HomeShelves: View {
     /// Honest start: the names are here, the sound needs a source.
     private var start: some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("Твоя музика чекає на джерело").font(.title2.bold())
-            Text("У твоїх плейлистах \(total) пісень, але безкоштовного дозволеного потоку для них немає. Під’єднай Google Drive або власний сервер зі своїми файлами, і плейлисти заграють самі.")
+            Text("Твої плейлисти").font(.title2.bold())
+            VideoReleases(ids:VideoIndex.homeIDs)
+            Text("У добірках \(total) пісень. Для прослуховування у фоні та без мережі додай аудіофайли з iPhone, Google Drive або свого сервера.")
                 .font(.subheadline).foregroundStyle(.secondary)
             HStack(spacing:10) {
                 NavigationLink { SourcesView() } label: { Text("Під’єднати музику").frame(minHeight:30) }.buttonStyle(.borderedProminent).foregroundStyle(.black)

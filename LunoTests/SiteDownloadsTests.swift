@@ -4,6 +4,20 @@ import XCTest
 
 /// Files that the listener downloads with a site's own button.
 final class SiteDownloadsTests: XCTestCase {
+    @MainActor func testReleaseIndexPreservesRecordingAndRejectsOtherEdits() throws {
+        let all = VideoIndex.originals
+        let ids = VideoIndex.ids(all)
+        XCTAssertGreaterThan(ids.count,100)
+        XCTAssertEqual(Set(ids).count,ids.count)
+        XCTAssertEqual(Set(VideoIndex.entries.keys).subtracting(Set(all.map(\.link))),[])
+        for song in all where VideoIndex.entries[song.link] != nil {
+            XCTAssertEqual(VideoIndex.video(song),VideoIndex.entries[song.link])
+            var other = song
+            other.durationMS = (song.durationMS ?? 0) + 60000
+            XCTAssertNil(VideoIndex.video(other))
+        }
+    }
+
     @MainActor func testReleasePagesKeepTheExactVersion() throws {
         let tracks = SpotifyShelf.index.lists.prefix(6).flatMap(\.tracks)
         XCTAssertEqual(Set(tracks.compactMap { ArtistPage.bandcamp($0) }).count, 19)

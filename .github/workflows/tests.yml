@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: luno-ios-simulator-${{ inputs.runner }}
+  group: luno-ios-simulator-${{ inputs.runner || 'offline' }}
   cancel-in-progress: false
 
 jobs:
@@ -37,7 +37,7 @@ jobs:
       - name: Test playback, persistence and services on an iPhone simulator
         shell: bash
         env:
-          LUNO_ONLINE_CHECKS: '1'
+          LUNO_ONLINE_CHECKS: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
         run: |
           set -o pipefail
           bash Tools/test-ios.sh 2>&1 | tee "$RUNNER_TEMP/luno-tests.log" | grep -E 'LUNO_CHECK|Xcode |iPhone Simulator|^Test |^Testing |Executed |warning:|error:|failed|passed|FAILED|SUCCEEDED|^\*\*' || {
@@ -46,6 +46,7 @@ jobs:
           }
 
       - name: Save simulator views for visual review
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Luno-Screens

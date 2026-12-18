@@ -22,11 +22,16 @@ final class SourcesTests: XCTestCase {
         return made
     }
 
-    // MARK: No video service
+    // MARK: Separate the visible web player from native audio
 
     func testTheAppHasNothingOfTheOldVideoPlayer() throws {
         let files = try XCTUnwrap(FileManager.default.enumerator(at:Bundle.main.bundleURL,includingPropertiesForKeys:[.isRegularFileKey]))
-        let marks = ["youtube.com","youtu.be","youtube-nocookie","iframe_api","w.soundcloud.com"].map { Data($0.utf8) }
+        // The visible YouTube embed and search are intentional. No stream extraction or legacy bridge.
+        let marks = ["googlevideo.com","youtubei/v1","youtu.be","youtube-nocookie","iframe_api","w.soundcloud.com"].map { Data($0.utf8) }
+        for id in VideoIndex.entries.values {
+            XCTAssertNil(SongSource("youtube:" + id))
+            XCTAssertNil(SongSource("https://www.youtube.com/embed/" + id))
+        }
         var checked = 0
         for case let url as URL in files {
             // The tests themselves are packed into the app and name these addresses.
@@ -38,7 +43,7 @@ final class SourcesTests: XCTestCase {
         XCTAssertGreaterThan(checked,3)
         XCTAssertNil(Bundle.main.url(forResource:"Recordings",withExtension:"tsv"))
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey:"UIBackgroundModes") as? [String],["audio"])
-        print("LUNO_CHECK no video service in \(checked) files of the app")
+        print("LUNO_CHECK legacy video bridge absent in \(checked) files of the app")
     }
 
     // MARK: Sources

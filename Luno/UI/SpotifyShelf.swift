@@ -292,7 +292,8 @@ struct ReferenceSongs: View {
                 Text("Треків \(songs.count)  ·  На iPhone \(songs.filter { local[$0.id] != nil }.count)  ·  Lossless \(verified)")
                     .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 let ready = songs.filter { sounding.contains($0.id) }.count, fresh = source.flatMap { audit.fresh[$0.absoluteString] } ?? 0
-                Text("Доступно \(ready)  ·  Без аудіоджерела \(songs.count - ready)" + (fresh > 0 ? "  ·  Нових джерел \(fresh)" : ""))
+                VideoReleases(ids:VideoIndex.ids(rows.map { songs[$0] }))
+                Text("У плеєрі Luno \(ready)  ·  Без фонового аудіо \(songs.count - ready)" + (fresh > 0 ? "  ·  Нових джерел \(fresh)" : ""))
                     .font(.subheadline.weight(.semibold))
                 if ready < songs.count {
                     Text("Недоступні пісні оживуть самі, коли їхні файли з’являться на Google Drive, на твоєму сервері або в Luno." + (hide ? " Зараз їх приховано." : ""))

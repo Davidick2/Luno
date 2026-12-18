@@ -424,6 +424,7 @@ struct ArtistPageButton: View {
     var body: some View {
         if model.online {
           VStack(alignment:.leading,spacing:8) {
+           if let id = VideoIndex.video(song) { VideoReleases(ids:[id]) }
            if let page = ArtistPage.link(song) {
             let audiomack = page.host == "audiomack.com"
             Button {
