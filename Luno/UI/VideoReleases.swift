@@ -74,7 +74,7 @@ struct VideoReleases: View {
                 start = 0
                 visible = true
             } label: {
-                Label(ids.count == 1 ? "Дивитися в Luno · YouTube" : "YouTube у Luno · \(ids.count)",systemImage:"play.rectangle.fill")
+                Label(ids.count == 1 ? "Слухати в Luno · YouTube" : "Слухати · YouTube · \(ids.count)",systemImage:"play.rectangle.fill")
                     .font(.subheadline.bold()).frame(minHeight:44)
             }.buttonStyle(.bordered)
             .sheet(isPresented:$visible) {
@@ -101,7 +101,7 @@ struct VideoReleases: View {
                             Button("Далі") { start += 40 }.disabled(start+40 >= ids.count)
                         }
                     }
-                    Text("Натисни ▶ у плеєрі. Доступність та якість залежать від YouTube. Для відтворення тримай відео відкритим.")
+                    Text("Натисни ▶ у плеєрі. Якщо відео недоступне, обери іншу пісню. Якість визначає YouTube. Тримай плеєр відкритим.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding().presentationDetents([.large])
             }
