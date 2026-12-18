@@ -7,6 +7,13 @@ final class SiteDownloadsTests: XCTestCase {
     @MainActor func testReleasePagesKeepTheExactVersion() throws {
         let tracks = SpotifyShelf.index.lists.prefix(6).flatMap(\.tracks)
         XCTAssertEqual(Set(tracks.compactMap { ArtistPage.bandcamp($0) }).count, 19)
+        let widgets = Set(tracks.compactMap { ArtistPage.link($0) }.filter { $0.host == "audiomack.com" })
+        XCTAssertEqual(widgets.count,6)
+        XCTAssertTrue(widgets.allSatisfy { $0.scheme == "https" && $0.path.contains("/song/") })
+        var melly = SongReference(title:"Murder on My Mind",artist:"YNW Melly",link:"",suffix:-1,durationMS:268000)
+        XCTAssertEqual(ArtistPage.link(melly)?.lastPathComponent,"murder-on-my-mind")
+        melly.durationMS = 157000
+        XCTAssertNil(ArtistPage.link(melly))
         var song = try XCTUnwrap(tracks.first { $0.isrc == "CA5KR2678696" })
         for track in tracks {
             for youtube in [true,false] {

@@ -308,6 +308,13 @@ private struct SitePage: UIViewRepresentable {
 /// Artist pages, not stream URLs. The key is the ISRC in the listener's list.
 /// The artist's site decides availability and play limits. Never put these pages in the audio queue.
 enum ArtistPage {
+    private static let releases: [String:(artist:String,title:String,ms:Int,page:String)] = [
+        "CA5KR2646944":("HELLBLADE","discipline - Slowed",97149,"hellblade-1/song/discipline-slowed"),
+        "CA5KR2655208":("HELLBLADE","ZELENUYU - Slowed",109140,"egopbez/song/zelenuyu-slowed"),
+        "CA5KR2653677":("GoldZoro","I kissed a girl - Hardstyle",174022,"goldzoro/song/i-kissed-a-girl-hardstyle"),
+        "CA5KR2650472":("HELLBLADE, MATORO","BANG BANG (TEKK) - slowed",90530,"hellblade-1/song/bang-bang-tekk-slowed")
+    ]
+
     static func search(_ song: SongReference, youtube: Bool) -> URL? {
         var c = URLComponents()
         c.scheme = "https"
@@ -319,6 +326,23 @@ enum ArtistPage {
     }
 
     static func link(_ song: SongReference) -> URL? {
+        if let code = OwnBook.code(song.isrc), let item = releases[code] {
+            guard Recording.words(item.artist) == Recording.words(song.artist),
+                  Recording.words(item.title) == Recording.words(song.title),
+                  abs(song.seconds - Double(item.ms)/1000) < 1 else { return nil }
+            return URL(string:"https://audiomack.com/" + item.page)
+        }
+        // Search results from other catalogues can lack the playlist identifier.
+        let pair = Recording.words(song.artist) + "/" + Recording.words(song.title)
+        switch pair {
+        case "juice wrld/lucid dreams" where abs(song.seconds - 239) <= 3:
+            return URL(string:"https://audiomack.com/juicewrld/song/lucid-dreams")
+        case "juice wrld/all girls are the same" where abs(song.seconds - 165) <= 3:
+            return URL(string:"https://audiomack.com/juicewrld/song/all-girls-are-the-same")
+        case "ynw melly/murder on my mind" where abs(song.seconds - 268) <= 3:
+            return URL(string:"https://audiomack.com/ynw-melly/song/murder-on-my-mind")
+        default: break
+        }
         switch OwnBook.code(song.isrc) {
         case "CA5KR2678696":
             guard Recording.words(song.artist) == "dvspair",
@@ -362,6 +386,25 @@ enum ArtistPage {
               Recording.words(song.title) == Recording.words(page.title),
               abs(song.seconds - Double(page.seconds)) <= 3 else { return nil }
         return URL(string:"https://makskorjofficial.bandcamp.com/track/" + page.slug)
+    }
+}
+
+private struct ReleaseWidget: UIViewRepresentable {
+    let page: URL
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        let view = WKWebView(frame:.zero,configuration:config)
+        // Load the provider's visible player, leaving its controls and access rules intact.
+        if page.host == "audiomack.com", let url = URL(string:"https://audiomack.com/embed" + page.path) {
+            view.load(URLRequest(url:url))
+        }
+        return view
+    }
+    func updateUIView(_ view: WKWebView, context: Context) {}
+    static func dismantleUIView(_ view: WKWebView, coordinator: ()) {
+        view.pauseAllMediaPlayback(completionHandler:nil)
+        view.stopLoading()
     }
 }
 
@@ -416,6 +459,20 @@ struct ArtistPageButton: View {
           .sheet(item:$destination) { target in
                 if target.id.host == "makskorjofficial.bandcamp.com" {
                     SiteBrowser(site:.bandcamp,query:"",page:target.id).lunoAccent()
+                } else if target.id.host == "audiomack.com", target.id.query == nil {
+                    VStack(alignment:.leading,spacing:14) {
+                        HStack {
+                            Text("Audiomack").font(.headline)
+                            Spacer()
+                            Button("Закрити") { destination = nil }
+                        }
+                        Text(song.title).font(.title2.bold())
+                        Text(song.artist).foregroundStyle(.secondary)
+                        ReleaseWidget(page:target.id).frame(minHeight:250)
+                        Text("Натисни ▶ у вебплеєрі. Доступність та якість визначає сервіс. Тримай вікно відкритим.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button("Відкрити повну сторінку") { destination = Destination(id:target.id.appending(queryItems:[URLQueryItem(name:"view",value:"full")])) }
+                    }.padding()
                 } else { ArtistWebPage(url:target.id) }
             }
         }
