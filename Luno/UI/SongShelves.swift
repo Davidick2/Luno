@@ -149,6 +149,7 @@ struct HomeShelves: View {
     var body: some View {
         VStack(alignment:.leading,spacing:26) {
             if mine.isEmpty { start } else { SongShelf(title:"Твої пісні, які вже грають",note:"Із твоїх плейлистів та улюблених",songs:mine) }
+            NativeMusicShelf()
             if !mixes.isEmpty { personal }
             let recent = diary.recent.filter { model.sourceState(of:$0) == .ready }
             if !recent.isEmpty { SongShelf(title:"Нещодавно слухали",songs:Array(recent.prefix(60))) }
@@ -207,6 +208,63 @@ struct HomeShelves: View {
         let day = Int(Date().timeIntervalSince1970 / 86_400)
         mixes = await Task.detached(priority:.utility) { taste.own(ready,day:day) }.value
         mine = taste.sorted(ready)
+    }
+}
+
+/// A selection of verified artist uploads with full native streams.
+private struct NativeMusicShelf: View {
+    private struct Release: Sendable {
+        let id: String
+        let artist: String
+        let title: String
+        let seconds: Double
+    }
+    private static let releases = [
+        Release(id:"y8NWZ",artist:"Alina Baraz",title:"More Than Enough",seconds:152),
+        Release(id:"w7yl5",artist:"Alina Baraz",title:"To Me",seconds:257),
+        Release(id:"K7vE9",artist:"ODESZA",title:"Say My Name (feat. Zyra)",seconds:263),
+        Release(id:"Q0Ob4",artist:"ODESZA",title:"Higher Ground (feat. Naomi Wild)",seconds:215),
+        Release(id:"PkrZN",artist:"Alina Baraz",title:"Alone With You",seconds:226),
+        Release(id:"G0wyE",artist:"Skrillex",title:"Kliptown Empyrean",seconds:226)
+    ]
+    @EnvironmentObject private var model: AppModel
+    @State private var songs: [Track] = []
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+            if !songs.isEmpty {
+                HStack {
+                    VStack(alignment:.leading,spacing:4) {
+                        Text("Грає у фоні").font(.title2.bold())
+                        Text("Відкриті релізи · Audius").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button { if let track = songs.first { model.play(track,among:songs) } } label: {
+                        Image(systemName:"play.circle.fill").font(.largeTitle).accessibilityLabel("Слухати добірку")
+                    }.buttonStyle(.plain)
+                }
+                ForEach(songs) { TrackRow(track:$0,collection:songs) }
+            }
+        }
+        .task(id:model.online) {
+            let releases = Self.releases
+            let saved = releases.compactMap { model.library.tracks["audius-" + $0.id] }.filter(\.local)
+            songs = saved
+            guard model.online, OpenSources.enabled("Audius") else { return }
+            let live = await withTaskGroup(of:(Int,Track?).self) { group in
+                for (i, release) in releases.enumerated() {
+                    group.addTask {
+                        let track = try? await StreamCatalog.verifiedTrack(id:release.id,artist:release.artist,title:release.title,seconds:release.seconds)
+                        return (i,track)
+                    }
+                }
+                var hits: [(Int,Track)] = []
+                for await (i,track) in group { if let track { hits.append((i,track)) } }
+                return hits.sorted { $0.0 < $1.0 }.map { $0.1 }
+            }
+            guard !Task.isCancelled else { return }
+            songs = live + saved.filter { old in !live.contains { $0.id == old.id } }
+        }
     }
 }
 

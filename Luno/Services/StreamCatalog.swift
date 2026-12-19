@@ -45,6 +45,18 @@ enum StreamCatalog {
         return try decodePage(try await json(url))
     }
 
+    static func verifiedTrack(id: String, artist: String, title: String, seconds: Double) async throws -> Track {
+        struct Details: Decodable { let data: Row }
+        guard validID(id) else { throw Failure.malformed }
+        let response = try await json(try endpoint(id))
+        let row = try JSONDecoder().decode(Details.self,from:response).data
+        guard row.id == id, let track = row.track, track.official == true,
+              Recording.words(track.artist) == Recording.words(artist),
+              Recording.words(track.title) == Recording.words(title),
+              abs(track.duration - seconds) <= 3 else { throw Failure.unavailable }
+        return track
+    }
+
     static func pageURL(query: String?, genre: String?) throws -> URL {
         var fields = [URLQueryItem(name: "limit", value: "40")]
         if let query {
@@ -70,6 +82,7 @@ enum StreamCatalog {
     private static func json(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Luno/2.21", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse else { throw Failure.connection }

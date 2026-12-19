@@ -171,6 +171,15 @@ final class StreamingTests: XCTestCase {
         XCTAssertEqual(CacheLimit.large.allowed(app:200_000_000,data:900_000_000),0)
         XCTAssertEqual(CacheLimit.none.allowed(app:0,data:0),0)
         XCTAssertEqual(CacheLimit.allCases.map(\.rawValue),[0,100,250,500])
+        var report = StorageReport()
+        report.app = 110_000_000
+        report.music = 300_000_000
+        report.data = 20_000_000
+        report.sound = 10_000_000
+        XCTAssertEqual(report.counted,440_000_000)
+        XCTAssertEqual(report.spaceForFiles,30_000_000)
+        report.music += 60_000_000
+        XCTAssertEqual(report.spaceForFiles,0)
         let report = StorageReport.measure(MediaStore(root:URL.temporaryDirectory.appendingPathComponent("none")))
         XCTAssertGreaterThan(report.app,1_000_000)
         print("LUNO_CHECK storage app \(report.app) data \(report.data) cache \(report.cache)")
