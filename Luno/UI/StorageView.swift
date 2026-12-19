@@ -15,7 +15,7 @@ struct StorageView: View {
             Section {
                 if let report {
                     VStack(alignment:.leading,spacing:8) {
-                        Text("\(size(report.counted)) із 1 ГБ").font(.title2.bold())
+                        Text("\(size(report.counted)) із 500 МБ").font(.title2.bold())
                         ProgressView(value:min(1,Double(report.counted) / Double(CacheLimit.budget)))
                     }.padding(.vertical,4)
                     LabeledContent("Застосунок",value:size(report.app))
@@ -24,10 +24,10 @@ struct StorageView: View {
                     LabeledContent("Кеш обкладинок",value:size(report.covers))
                     LabeledContent("Інші тимчасові дані",value:size(report.other))
                     LabeledContent("Моя музика на iPhone",value:size(report.music))
-                    LabeledContent("Усього з моєю музикою",value:size(report.counted + report.music)).fontWeight(.semibold)
+                    LabeledContent("Місце для нових файлів",value:size(report.spaceForFiles)).fontWeight(.semibold)
                 } else { ProgressView() }
             } header: { Text("Використання пам’яті") } footer: {
-                Text("Моя музика — це файли, які ти сам імпортував або завантажив. Вона не входить до бюджету 1 ГБ, і очищення кешу її не чіпає.")
+                Text("500 МБ включають застосунок, твої файли й кеш. Збережені пісні можна видалити в медіатеці, кеш очищається автоматично. Для відтворення залишається резерв 30 МБ.")
             }
             Section {
                 Picker("Максимальний розмір кешу",selection:$limit) {
@@ -35,9 +35,9 @@ struct StorageView: View {
                 }.pickerStyle(.inline).labelsHidden()
             } header: { Text("Максимальний розмір кешу") } footer: {
                 if let report, let choice = CacheLimit(rawValue:limit) {
-                    let allowed = choice.allowed(app:report.app,data:report.data)
+                    let allowed = choice.allowed(app:report.app,data:report.data + report.music)
                     if allowed < choice.bytes {
-                        Text("Щоб Luno не перевищила 1 ГБ, кеш зараз обмежено до \(size(allowed)).")
+                        Text("У межах 500 МБ кеш зараз обмежено до \(size(allowed)).")
                     } else {
                         Text("Коли місце закінчується, першою зникає пісня, яку ти найдовше не слухав. Цілу пісню Luno тримає, лише поки вона грає або стоїть наступною. Після прослуховування файл зникає.")
                     }
@@ -48,7 +48,8 @@ struct StorageView: View {
                     busy = true
                     let before = report?.cache ?? 0
                     Task {
-                        let after = await CacheKeeper.shared.clear(model.store)
+                        let playing = (model.catalog.track ?? model.current).flatMap { model.engine.cached($0) }
+                        let after = await CacheKeeper.shared.clear(model.store,playing:playing)
                         report = after
                         freed = max(0,before - after.cache)
                         busy = false
@@ -60,7 +61,10 @@ struct StorageView: View {
         .scrollContentBackground(.hidden).background { MusicBackdrop() }
         .navigationTitle("Пам’ять і кеш").navigationBarTitleDisplayMode(.inline)
         .onAppear { limit = CacheLimit.chosen().rawValue }
-        .task(id:limit) { report = await CacheKeeper.shared.tidy(model.store) }
+        .task(id:limit) {
+            let playing = (model.catalog.track ?? model.current).flatMap { model.engine.cached($0) }
+            report = await CacheKeeper.shared.tidy(model.store,playing:playing)
+        }
     }
 }
 

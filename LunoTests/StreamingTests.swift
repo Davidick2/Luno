@@ -166,7 +166,8 @@ final class StreamingTests: XCTestCase {
 
     func testTheWholeAppStaysUnderOneGigabyte() {
         XCTAssertEqual(CacheLimit.normal.allowed(app:20_000_000,data:30_000_000),100_000_000)
-        XCTAssertEqual(CacheLimit.large.allowed(app:200_000_000,data:700_000_000),100_000_000)
+        XCTAssertEqual(CacheLimit.large.allowed(app:200_000_000,data:200_000_000),70_000_000)
+        XCTAssertEqual(CacheLimit.large.allowed(app:200_000_000,data:700_000_000),0)
         XCTAssertEqual(CacheLimit.large.allowed(app:200_000_000,data:900_000_000),0)
         XCTAssertEqual(CacheLimit.none.allowed(app:0,data:0),0)
         XCTAssertEqual(CacheLimit.allCases.map(\.rawValue),[0,100,250,500])

@@ -65,6 +65,8 @@ final class SourcesTests: XCTestCase {
     func testJamendoQualityFollowsTheChoice() throws {
         let store = try defaults()
         let track = try XCTUnwrap(SongSource("jamendo:214")).track(for:song("A"))
+        XCTAssertEqual(StreamQuality.format(for:track,expensive:false,in:store),"mp3")
+        store.set(StreamQuality.lossless.rawValue,forKey:StreamQuality.wifiKey)
         XCTAssertEqual(StreamQuality.format(for:track,expensive:false,in:store),"flac")
         XCTAssertEqual(StreamQuality.format(for:track,expensive:true,in:store),"mp3","Mobile data gets the light copy by default")
         store.set(StreamQuality.high.rawValue,forKey:StreamQuality.wifiKey)

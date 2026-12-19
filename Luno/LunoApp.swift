@@ -31,7 +31,8 @@ private struct LunoSession: View {
                 if value == .background {
                     away = true
                     model.catalog.leave()
-                    Task { await CacheKeeper.shared.tidy(model.store) }
+                    let playing = (model.catalog.track ?? model.current).flatMap { model.engine.cached($0) }
+                    Task { await CacheKeeper.shared.tidy(model.store,playing:playing) }
                 }
                 if value == .active, away { away = false; model.returned() }
             }
@@ -39,7 +40,11 @@ private struct LunoSession: View {
             .task { await BackgroundCheck.run(model) }
             #endif
             .task(id: phase) {
-                if phase == .active { await model.importUSB() }
+                if phase == .active {
+                    let playing = (model.catalog.track ?? model.current).flatMap { model.engine.cached($0) }
+                    await CacheKeeper.shared.tidy(model.store,playing:playing)
+                    await model.importUSB()
+                }
             }
             .task(id: phase) {
                 // New songs arrive without a new version of the app.

@@ -373,6 +373,9 @@ final class AppModel: ObservableObject {
                     completed[url.lastPathComponent] = stamp
                     defaults.set(completed, forKey:USBInbox.key)
                 }
+            } catch MediaIssue.storage {
+                notice = MediaIssue.storage.localizedDescription
+                return
             } catch { failed.append(url.lastPathComponent) }
         }
         var messages = [String]()
@@ -894,6 +897,8 @@ final class AppModel: ObservableObject {
                 downloadOwners[item.id] = nil
             }
             do {
+                let available = StorageReport.measure(store).spaceForFiles
+                guard available > 0 else { throw MediaIssue.storage }
                 let url: URL
                 if let direct = item.directURL, DirectAudio.accepts(direct) {
                     url = try await StreamCatalog.saveOriginal(direct,store:store)
@@ -905,9 +910,10 @@ final class AppModel: ObservableObject {
                 do {
                     if let remote = item.remoteID {
                         if item.isSubsonic { try await SubsonicClient.shared.download(id:remote,to:url) }
-                        else if item.isDrive { try await DriveClient.shared.download(item,to:url) }
+                        else if item.isDrive { try await DriveClient.shared.download(item,to:url,maxBytes:available) }
                         else { try await JellyfinClient.shared.download(id:remote,to:url) }
                     }
+                    guard StorageReport.measure(store).counted <= CacheLimit.budget - CacheLimit.reserve else { throw MediaIssue.storage }
                     var track = try await store.inspect(url, base: item)
                     try Task.checkCancellation()
                     track.hasArt = track.hasArt || resolved(item).hasArt

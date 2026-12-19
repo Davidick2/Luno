@@ -16,8 +16,8 @@ enum StreamQuality: String, CaseIterable {
     }
 
     static func chosen(expensive: Bool,in defaults: UserDefaults = .standard) -> StreamQuality {
-        // Without a choice: the best sound on Wi-Fi, the light copy on mobile data.
-        defaults.string(forKey:expensive ? mobileKey : wifiKey).flatMap(StreamQuality.init) ?? (expensive ? .high : .lossless)
+        // Prefer high quality compressed audio to reduce transfer and storage.
+        defaults.string(forKey:expensive ? mobileKey : wifiKey).flatMap(StreamQuality.init) ?? .high
     }
 
     /// The format that will really be asked for.

@@ -490,12 +490,13 @@ actor DriveClient {
     }
 
     /// The original file of one song that the listener chose. It is kept only if size and checksum are the ones Google names.
-    func download(_ track: Track,to destination: URL) async throws {
+    func download(_ track: Track,to destination: URL, maxBytes: Int = CacheLimit.budget) async throws {
         guard let remote = track.remoteID else { throw DriveIssue.signedOut }
         struct Facts: Decodable { var size: String? = nil; var md5Checksum: String? = nil }
         let session = try await active(), id = try session.item(remote)
         let facts: Facts = try await get("files/" + id,["fields":"size,md5Checksum"],token:session.access)
         let size = Int64(facts.size ?? "") ?? 0
+        guard size > 0, size <= Int64(maxBytes) else { throw MediaIssue.storage }
         let free = try? destination.deletingLastPathComponent().resourceValues(forKeys:[.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
         guard Self.fits(size,free:free) else { throw DriveIssue.space }
         var ask = try request(id)

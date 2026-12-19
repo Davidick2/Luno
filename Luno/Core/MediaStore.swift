@@ -24,7 +24,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum MediaIssue: LocalizedError {
-    case unsupported, missing, offline, failed, unsafe, locked
+    case unsupported, missing, offline, failed, unsafe, locked, storage
     var errorDescription: String? {
         switch self {
         case .unsupported: return "Не вдалося прочитати аудіо. Перевірте формат, цілісність файлу й захист DRM."
@@ -33,6 +33,7 @@ enum MediaIssue: LocalizedError {
         case .failed: return "Відтворення перервано. Перевірте з’єднання або формат треку."
         case .unsafe: return "Некоректна назва файлу."
         case .locked: return "Не вдалося прочитати медіатеку. Файл збережено без змін. Перезапустіть Luno."
+        case .storage: return "До ліміту 500 МБ бракує місця. Звільни місце або слухай із сервера."
         }
     }
 }
@@ -126,13 +127,18 @@ struct MediaStore: Sendable {
         var coordinationError: NSError?
         var copyError: Error?
         NSFileCoordinator().coordinate(readingItemAt: source, options: .withoutChanges, error: &coordinationError) { original in
-            do { try FileManager.default.copyItem(at: original, to: url) }
+            do {
+                let bytes = try original.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+                guard bytes > 0, bytes <= StorageReport.measure(self).spaceForFiles else { throw MediaIssue.storage }
+                try FileManager.default.copyItem(at: original, to: url)
+            }
             catch { copyError = error }
         }
         do {
             if let coordinationError { throw coordinationError }
             if let copyError { throw copyError }
             let name = source.deletingPathExtension().lastPathComponent
+            guard StorageReport.measure(self).counted <= CacheLimit.budget - CacheLimit.reserve else { throw MediaIssue.storage }
             return try await inspect(url, base: Track(title: name, artist: "Невідомий виконавець"))
         } catch {
             try? FileManager.default.removeItem(at: url)

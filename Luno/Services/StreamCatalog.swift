@@ -173,13 +173,16 @@ enum StreamCatalog {
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
-        let download = URLSession(configuration:config,delegate:SecureDownload(),delegateQueue:nil)
+        let available = StorageReport.measure(store).spaceForFiles
+        guard available > 0 else { throw MediaIssue.storage }
+        let download = URLSession(configuration:config,delegate:SecureDownload(maxBytes:available),delegateQueue:nil)
         defer { download.invalidateAndCancel() }
         var request = URLRequest(url:url)
         request.setValue("identity",forHTTPHeaderField:"Accept-Encoding")
         let (temp,reply) = try await download.download(for:request)
         defer { try? FileManager.default.removeItem(at:temp) }
         let length = try temp.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+        guard length <= available else { throw MediaIssue.storage }
         guard let http = reply as? HTTPURLResponse, completeAudio(http, bytes: length) else {
             throw Failure.unavailable
         }
@@ -192,7 +195,16 @@ enum StreamCatalog {
         return file
     }
 
-    private final class SecureDownload: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private final class SecureDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+        let maxBytes: Int64
+        init(maxBytes: Int) { self.maxBytes = Int64(maxBytes) }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+            if totalBytesWritten > maxBytes || totalBytesExpectedToWrite > maxBytes { downloadTask.cancel() }
+        }
+
         func urlSession(_ session:URLSession, task:URLSessionTask, willPerformHTTPRedirection response:HTTPURLResponse,
                         newRequest request:URLRequest, completionHandler:@escaping @Sendable (URLRequest?) -> Void) {
             guard let url = request.url, url.scheme == "https", url.user == nil, url.password == nil else {

@@ -6,8 +6,9 @@ import WebKit
 enum CacheLimit: Int, CaseIterable, Identifiable {
     case none = 0, normal = 100, medium = 250, large = 500
     static let key = "luno.cacheLimit"
-    /// Everything together, apart from music the listener saved on purpose.
-    static let budget = 1_000_000_000
+    /// Application, library, offline files and temporary data share a single budget.
+    static let budget = 500_000_000
+    static let reserve = 30_000_000
 
     var id: Int { rawValue }
     var bytes: Int { rawValue * 1_000_000 }
@@ -27,7 +28,7 @@ enum CacheLimit: Int, CaseIterable, Identifiable {
     }
 
     /// Other data grows, so the cache has to give way.
-    func allowed(app: Int,data: Int) -> Int { max(0,min(bytes,Self.budget - app - data)) }
+    func allowed(app: Int,data: Int) -> Int { max(0,min(bytes,Self.budget - Self.reserve - app - data)) }
     /// Sleeves are small and needed on every screen. Sound takes the rest.
     static func covers(of allowed: Int) -> Int { min(60_000_000,allowed * 3 / 10) }
 }
@@ -108,15 +109,16 @@ struct StorageReport: Equatable, Sendable {
     var covers = 0
     var other = 0
     var cache: Int { sound + covers + other }
-    var counted: Int { app + data + cache }
+    var counted: Int { app + data + music + cache }
+    var spaceForFiles: Int { max(0,CacheLimit.budget - CacheLimit.reserve - counted) }
 
     static func bytes(_ folder: URL) -> Int {
-        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey,.isRegularFileKey]
+        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey,.fileSizeKey,.isRegularFileKey]
         guard let files = FileManager.default.enumerator(at:folder,includingPropertiesForKeys:Array(keys)) else { return 0 }
         var total = 0
         for case let url as URL in files {
             guard let values = try? url.resourceValues(forKeys:keys), values.isRegularFile == true else { continue }
-            total += values.totalFileAllocatedSize ?? 0
+            total += max(values.totalFileAllocatedSize ?? 0,values.fileSize ?? 0)
         }
         return total
     }
@@ -136,7 +138,7 @@ struct StorageReport: Equatable, Sendable {
     }
 }
 
-/// Keeps all temporary files under the chosen limit and the whole app under one gigabyte.
+/// Keeps temporary files within the budget after accounting for saved files.
 actor CacheKeeper {
     static let shared = CacheKeeper()
 
@@ -145,14 +147,14 @@ actor CacheKeeper {
     /// How many bytes one more song may take. Zero means: stream it and keep nothing.
     func room(_ store: MediaStore) -> Int {
         let now = StorageReport.measure(store)
-        let allowed = CacheLimit.chosen().allowed(app:now.app,data:now.data)
-        return max(0,allowed - CacheLimit.covers(of:allowed)) / 3
+        let allowed = CacheLimit.chosen().allowed(app:now.app,data:now.data + now.music)
+        return min(now.spaceForFiles,max(0,allowed - CacheLimit.covers(of:allowed)) / 3)
     }
 
     @discardableResult
     func tidy(_ store: MediaStore,playing: URL? = nil) async -> StorageReport {
         let before = StorageReport.measure(store)
-        let allowed = CacheLimit.chosen().allowed(app:before.app,data:before.data)
+        let allowed = CacheLimit.chosen().allowed(app:before.app,data:before.data + before.music)
         let covers = CacheLimit.covers(of:allowed)
         CoverThumbnails.disk.diskCapacity = covers
         if before.covers > covers + covers / 5 { CoverThumbnails.disk.removeAllCachedResponses() }
@@ -160,7 +162,7 @@ actor CacheKeeper {
         if before.other > max(40_000_000,allowed / 4) || allowed == 0 { await Self.clearWeb() }
         removeLeftovers()
         let rest = StorageReport.measure(store)
-        AudioCache.shared.trim(to:max(0,allowed - min(rest.covers,covers) - rest.other),sparing:playing)
+        AudioCache.shared.trim(to:max(0,allowed - rest.covers - rest.other),sparing:playing)
         return StorageReport.measure(store)
     }
 

@@ -55,6 +55,8 @@ final class SongCatalogTests: XCTestCase {
         XCTAssertEqual(StreamQuality.url(for:track,expensive:true,in:defaults)?.pathExtension,"flac")
         track.lightURL = URL(string:"https://archive.org/download/x/a.mp3")
         XCTAssertEqual(StreamQuality.url(for:track,expensive:true,in:defaults)?.pathExtension,"mp3")
+        XCTAssertEqual(StreamQuality.url(for:track,expensive:false,in:defaults)?.pathExtension,"mp3")
+        defaults.set(StreamQuality.lossless.rawValue,forKey:StreamQuality.wifiKey)
         XCTAssertEqual(StreamQuality.url(for:track,expensive:false,in:defaults)?.pathExtension,"flac")
     }
 

@@ -41,6 +41,7 @@ private struct YouTubePlayer: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        config.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame:.zero,configuration:config)
         guard let first = ids.first, let bundle = Bundle.main.bundleIdentifier else { return view }
         var c = URLComponents(string:"https://www.youtube.com/embed/" + first)

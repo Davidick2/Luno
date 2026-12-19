@@ -394,6 +394,7 @@ private struct ReleaseWidget: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        config.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame:.zero,configuration:config)
         // Load the provider's visible player, leaving its controls and access rules intact.
         if page.host == "audiomack.com", let url = URL(string:"https://audiomack.com/embed" + page.path) {
