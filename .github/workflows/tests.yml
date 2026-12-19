@@ -4,7 +4,7 @@ run-name: Luno Simulator · ${{ github.run_number }}
 on:
   push:
     branches: [main]
-    paths: ['Luno.xcodeproj/project.pbxproj']
+    paths: ['Luno.xcodeproj/project.pbxproj', 'LunoTests/**', '.github/workflows/tests.yml']
   workflow_dispatch:
     inputs:
       runner:
