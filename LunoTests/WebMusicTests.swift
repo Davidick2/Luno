@@ -20,6 +20,11 @@ final class WebMusicTests:XCTestCase {
         XCTAssertEqual(song.title,"Lucid Dreams")
         XCTAssertEqual(song.artist,"Juice WRLD")
         XCTAssertEqual(LRCLib.cleaned(Track(title:"Song (Remix)",artist:"Music")).title,"Song (Remix)")
+        // A note about a series or a film does not change the words.
+        XCTAssertEqual(LyricMatch.core("Enemy (with JID) - from the series Arcane League of Legends"),"Enemy")
+        XCTAssertEqual(LyricMatch.core("Song - From the Motion Picture Example"),"Song")
+        XCTAssertEqual(LyricMatch.core("Gradient"),"Gradient")
+        XCTAssertEqual(LyricMatch.core("Game Over"),"Game Over","A word alone is no note")
     }
 
     #if LUNO_ONLINE_CHECKS
