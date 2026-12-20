@@ -50,7 +50,7 @@ enum LyricMatch {
     static func core(_ title: String) -> String {
         let notes = [#"(?i)\s*[\[(](?:feat\.?|ft\.?|featuring|with|prod\.?(?:\s+by)?|from)\s+[^()\[\]]+[\])]"#,
                      #"(?i)\s+(?:feat\.?|ft\.?|featuring)\s+[^()\[\]]+$"#,
-                     #"(?i)\s*(?:\s[-–—]\s|[\[(])(?:(?!\s[-–—]\s)[^()\[\]])*\b(?:remaster(?:ed)?|soundtrack|(?:single|album|original)\s+(?:version|mix)|explicit|bonus track)\b[^()\[\]]*[\])]?\s*$"#]
+                     #"(?i)\s*(?:\s[-–—]\s|[\[(])(?:(?!\s[-–—]\s)[^()\[\]])*\b(?:remaster(?:ed)?|soundtrack|(?:single|album|original)\s+(?:version|mix)|explicit|bonus track|from\s+the\s+(?:\w+\s+)?(?:series|film|movie|motion\s+picture|game))\b[^()\[\]]*[\])]?\s*$"#]
         var text = title
         for pattern in notes { text = text.replacingOccurrences(of: pattern, with: "", options: .regularExpression) }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
