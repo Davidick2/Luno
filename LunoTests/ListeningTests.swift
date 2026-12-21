@@ -74,6 +74,80 @@ final class ListeningTests: XCTestCase {
         player.pause()
     }
 
+    func testDistortedIsLouderButNeverClips() {
+        let quiet = tone(0.1,seconds:1)
+        XCTAssertGreaterThan(loudness(SoundShape.driven(quiet)[...]),loudness(quiet[...]) * 2)
+        XCTAssertLessThanOrEqual(SoundShape.driven(tone(1,seconds:1)).map(abs).max() ?? 2,0.8001)
+        XCTAssertEqual(SoundShape.driven([0,0,0]),[0,0,0])
+    }
+
+    #if DEBUG
+    @MainActor func testSlowedAndSpeedUpChangeTheRealRate() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), store = MediaStore(root:root)
+        defer { try? FileManager.default.removeItem(at:root) }
+        try store.prepare()
+        let file = try await store.importFile(try XCTUnwrap(Bundle(for:ListeningTests.self).url(forResource:"Pulse",withExtension:"flac")))
+        let engine = PlaybackEngine(systemControls:false)
+        defer { engine.reset() }
+        func wait() async throws { for _ in 0..<200 where engine.time < 0.15 { try await Task.sleep(for:.milliseconds(25)) } }
+        engine.setSpeed(PlaySpeed.slowed.rawValue)
+        engine.start(file,store:store,position:0,network:false)
+        try await wait()
+        XCTAssertGreaterThanOrEqual(engine.time,0.15)
+        XCTAssertEqual(engine.heardRate,0.8,accuracy:0.001)
+        engine.setSpeed(PlaySpeed.spedUp.rawValue)
+        XCTAssertEqual(engine.heardRate,1.25,accuracy:0.001)
+        engine.pause()
+        XCTAssertEqual(engine.heardRate,0)
+        engine.resume()
+        XCTAssertEqual(engine.heardRate,1.25,accuracy:0.001,"A pause keeps the speed")
+        engine.start(file,store:store,position:0,network:false)
+        try await wait()
+        XCTAssertEqual(engine.heardRate,1.25,accuracy:0.001,"The next song keeps the speed")
+        engine.setSpeed(1)
+        XCTAssertEqual(engine.heardRate,1,accuracy:0.001)
+    }
+    #endif
+
+    // MARK: Free listening
+
+    func testVideoAddresses() throws {
+        func id(_ text: String) -> String? { VideoBook.id(in:URL(string:text)) }
+        XCTAssertEqual(id("https://m.youtube.com/watch?v=abcDEF_12-3"),"abcDEF_12-3")
+        XCTAssertEqual(id("https://www.youtube.com/watch?pp=x&v=abcDEF_12-3&t=4"),"abcDEF_12-3")
+        XCTAssertEqual(id("https://www.youtube.com/shorts/abcDEF_12-3"),"abcDEF_12-3")
+        for text in ["https://www.youtube.com/results?search_query=v","https://www.youtube.com/watch?v=short","http://www.youtube.com/watch?v=abcDEF_12-3",
+                     "https://notyoutube.com/watch?v=abcDEF_12-3","https://consent.youtube.com/m?continue=watch","https://www.youtube.com/watch"] {
+            XCTAssertNil(id(text),text)
+        }
+        XCTAssertNil(VideoBook.id(in:nil))
+    }
+
+    @MainActor func testTheChosenVideoIsRemembered() throws {
+        let suite = "luno.tests." + UUID().uuidString, defaults = try XCTUnwrap(UserDefaults(suiteName:suite))
+        defer { defaults.removePersistentDomain(forName:suite) }
+        let list = songs("Alpha",4), book = VideoBook(defaults:defaults)
+        XCTAssertNil(book.video(list[0]))
+        XCTAssertEqual(book.batch(list,from:0),[])
+        book.choose("not an id",for:list[0])
+        XCTAssertNil(book.video(list[0]))
+        book.choose("aaaaaaaaaaa",for:list[0])
+        book.choose("ccccccccccc",for:list[2])
+        book.choose("aaaaaaaaaaa",for:list[3])
+        let again = VideoBook(defaults:defaults)
+        XCTAssertEqual(again.batch(list,from:0),["aaaaaaaaaaa","ccccccccccc"],"Songs without a video are passed over, no video twice")
+        XCTAssertEqual(again.batch(list,from:1),[])
+        XCTAssertEqual(again.batch(list,from:9),[])
+    }
+
+    @MainActor func testFreeListeningStartsAtTheTouchedSong() {
+        let list = songs("Alpha",3), other = songs("Beta",1)[0]
+        XCTAssertEqual(FreeListenButton.session(list[2],among:list).start,2)
+        XCTAssertEqual(FreeListenButton.session(other,among:list).songs.map(\.id),[other.id])
+        XCTAssertEqual(PlaySpeed.normal.name,"Звичайно")
+        XCTAssertEqual(PlaySpeed.slowed.name,"Slowed · 0,8×")
+    }
+
     private func songs(_ artist: String,_ count: Int) -> [SongReference] {
         (0..<count).map { SongReference(title:"Song \($0)",artist:artist,link:"https://example.invalid/\(artist)/\($0)",suffix:-1) }
     }

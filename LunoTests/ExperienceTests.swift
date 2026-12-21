@@ -393,6 +393,9 @@ final class ExperienceTests: XCTestCase {
         try await page("storage",1800,StorageView())
         try await page("playback",900,PlaybackView())
         try await page("import",900,ImportMusicView())
+        try await page("free-search",9000,FreePlayer(songs:[melly],start:0))
+        let released = VideoIndex.originals.filter { VideoIndex.video($0) != nil }
+        try await page("free",9000,FreePlayer(songs:Array(released.prefix(5)),start:0))
         try await page("artist",6000,ArtistView(name:"ODESZA"))
         if let newest = await SongCatalog.latest(of:"ODESZA") { try await page("release",5000,ReleaseSongs(release:newest)) }
         try await page("sources",1500,SourcesView())
