@@ -30,7 +30,7 @@ if [[ "${LUNO_ONLINE_CHECKS:-0}" == 1 ]]; then
   mkdir -p .build/Screens
   xcrun simctl bootstatus "$SIMULATOR_UDID" -b
   container=$(xcrun simctl get_app_container "$SIMULATOR_UDID" com.example.luno.iphone17 data)
-  for view in home menu discover search recording library light player lyrics queue settings melly gym song tile song-later story lossless album sites bandcamp translit shelves catalog radio storage playback import artist release sources server onair folders folders-empty; do
+  for view in home menu discover search recording library light player lyrics queue settings melly gym song tile song-later story lossless album sites bandcamp translit shelves catalog radio storage playback import free free-search artist release sources server onair folders folders-empty; do
     cp "$container/Documents/luno-$view.png" .build/Screens/ || failed=1
   done
   # Sound with another app in front. A simulator cannot lock its screen, so that stays for the iPhone.
