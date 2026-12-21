@@ -437,6 +437,8 @@ struct SourceMark: View {
         switch model.sourceState(of:song) {
         case .ready:
             Label(name,systemImage:"checkmark.circle.fill").font(.caption2).foregroundStyle(.tint)
+        case .missing where model.online && VideoBook.shared.video(song) != nil:
+            Label("YouTube · безкоштовно",systemImage:"play.rectangle.fill").font(.caption2).foregroundStyle(.secondary)
         case .missing:
             Label(model.online ? "Немає аудіоджерела" : "Не збережено на iPhone",
                   systemImage:model.online ? "speaker.slash" : "wifi.slash").font(.caption2).foregroundStyle(.orange)

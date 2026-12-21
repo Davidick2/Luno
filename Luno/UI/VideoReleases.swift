@@ -36,16 +36,20 @@ enum VideoIndex {
     }
 }
 
-private struct YouTubePlayer: UIViewRepresentable {
+struct YouTubePlayer: UIViewRepresentable {
     let ids: [String]
+    /// Only for a player that is already on screen.
+    var autoplay = false
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.websiteDataStore = .nonPersistent()
+        if autoplay { config.mediaTypesRequiringUserActionForPlayback = [] }
         let view = WKWebView(frame:.zero,configuration:config)
         guard let first = ids.first, let bundle = Bundle.main.bundleIdentifier else { return view }
         var c = URLComponents(string:"https://www.youtube.com/embed/" + first)
         var items = [URLQueryItem(name:"playsinline",value:"1")]
+        if autoplay { items.append(URLQueryItem(name:"autoplay",value:"1")) }
         if ids.count > 1 { items.append(URLQueryItem(name:"playlist",value:ids.dropFirst().joined(separator:","))) }
         c?.queryItems = items
         if let url = c?.url {

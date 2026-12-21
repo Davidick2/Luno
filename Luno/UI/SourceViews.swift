@@ -38,7 +38,7 @@ struct AbsentLayer: View {
                     } else {
                         Text(card.asked ? "У підключених джерелах запису не знайдено." : "Для фонового відтворення потрібен аудіофайл або доступний потік.")
                             .font(.subheadline.weight(.semibold))
-                        ArtistPageButton(song:card.song)
+                        ArtistPageButton(song:card.song,songs:card.session.songs)
                         Text("Вона лишається в плейлисті й сама стане доступною, щойно її файл з’явиться на Google Drive, на твоєму сервері або в Luno.")
                             .font(.footnote).foregroundStyle(.secondary)
                         HStack(spacing:10) {

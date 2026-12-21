@@ -245,6 +245,7 @@ struct NowPlayingView: View {
                     .accessibilityLabel("Поділитися піснею")
             }
             if item.live != true {
+                SpeedMenu(engine: engine)
                 Button { lyrics = true } label: { Image(systemName: "quote.bubble").font(.body).frame(width: 44, height: 44) }
                     .accessibilityLabel("Текст")
             }

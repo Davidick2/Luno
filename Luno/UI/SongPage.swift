@@ -335,7 +335,7 @@ struct SongPage: View {
                     .overlay { if searching { ProgressView().controlSize(.large).tint(.white).padding(22).background(.black.opacity(0.55),in:Circle()) } }
             if catalog.missing {
                 VStack(alignment:.leading,spacing:8) {
-                    ArtistPageButton(song:song)
+                    ArtistPageButton(song:song,songs:catalog.songs)
                     Text((catalog.note.isEmpty ? "" : catalog.note + " ") + "Для фонового відтворення в Luno додай файл або під’єднай свій сервер.")
                         .font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
                     HStack(spacing:10) {
@@ -389,6 +389,7 @@ struct SongPage: View {
             if catalog.track != nil { SourceLabel(engine:model.engine,track:catalog.track) }
 
             Spacer(minLength:0)
+            if catalog.track != nil { SpeedMenu(engine:model.engine) }
             if let link { ShareLink(item:link) { Image(systemName:"square.and.arrow.up").font(.body).frame(width:44,height:44) }.accessibilityLabel("Поділитися піснею") }
             Button { reading = true } label: { Image(systemName:"quote.bubble").font(.body).frame(width:44,height:44) }.accessibilityLabel("Текст")
             Button { queue = true } label: { Image(systemName:"list.bullet").font(.title3).frame(width:44,height:44,alignment:.trailing) }
