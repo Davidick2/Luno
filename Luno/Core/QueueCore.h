@@ -1,6 +1,7 @@
 #ifndef LUNO_QUEUE_CORE_H
 #define LUNO_QUEUE_CORE_H
 #include <stdint.h>
+#include "SoundShape.h"
 
 // Positions refer to queue occurrences, not songs. The same song can occur twice.
 // Modes: 0 = stop at the edge, 1 = wrap, 2 = repeat current on natural completion.

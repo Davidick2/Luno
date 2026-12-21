@@ -319,6 +319,7 @@ final class PlaybackEngine: ObservableObject {
                   let self, !Task.isCancelled, self.preparing == track.id else { return }
             let next = AVPlayer(playerItem: made.item)
             next.actionAtItemEnd = .pause
+            Task { await SoundShape.install(on: made.item) }
             self.standby = Standby(id: track.id, player: next, item: made.item, stream: made.stream)
             self.standbyStatus = made.item.observe(\.status, options: [.initial, .new]) { [weak next] item, _ in
                 Task { @MainActor in
@@ -502,6 +503,14 @@ final class PlaybackEngine: ObservableObject {
             radio = text
         }
         if player.currentItem !== item { player.replaceCurrentItem(with: item) }
+        shapeSound()
+    }
+
+    /// Mono sound and even loudness, if the listener switched them on. A station has no track to change.
+    func shapeSound() {
+        SoundShape.refresh()
+        guard source?.track.live != true, let item = player.currentItem else { return }
+        Task { await SoundShape.install(on: item) }
     }
 
     private func ready(_ item: AVPlayerItem, token: UUID) {
