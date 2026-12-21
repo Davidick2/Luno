@@ -250,6 +250,9 @@ final class SourcesTests: XCTestCase {
 
     /// Plays songs of the bundled list from every source: start, seek far ahead, go on. Names from a list are no proof.
     @MainActor func testBundledSongsReallyPlay() async throws {
+        // Since 2.21 the listener gets MP3 until Lossless is chosen.
+        UserDefaults.standard.set(StreamQuality.lossless.rawValue,forKey:StreamQuality.wifiKey)
+        defer { UserDefaults.standard.removeObject(forKey:StreamQuality.wifiKey) }
         let store = MediaStore(root:try folder())
         try store.prepare()
         let app = AppModel(store:store,monitorNetwork:false,systemControls:false)

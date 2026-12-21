@@ -42,6 +42,9 @@ final class OpenLosslessTests: XCTestCase {
     #if LUNO_ONLINE_CHECKS
     /// A real FLAC over the network in the same player that handles the lock screen and background.
     @MainActor func testOpenFlacStreamsSeeksAndMovesOn() async throws {
+        // Since 2.21 the listener gets MP3 until Lossless is chosen.
+        UserDefaults.standard.set(StreamQuality.lossless.rawValue,forKey:StreamQuality.wifiKey)
+        defer { UserDefaults.standard.removeObject(forKey:StreamQuality.wifiKey) }
         let root = URL.temporaryDirectory.appendingPathComponent("LunoOpen-\(UUID().uuidString)",isDirectory:true)
         let store = MediaStore(root:root)
         try store.prepare()
