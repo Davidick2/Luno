@@ -417,6 +417,8 @@ private struct ArtistWebPage: UIViewControllerRepresentable {
 
 struct ArtistPageButton: View {
     let song: SongReference
+    /// The list around the song.
+    var songs = [SongReference]()
     @EnvironmentObject private var model: AppModel
     private struct Destination: Identifiable {
         var id: URL
@@ -425,7 +427,7 @@ struct ArtistPageButton: View {
     var body: some View {
         if model.online {
           VStack(alignment:.leading,spacing:8) {
-           if let id = VideoIndex.video(song) { VideoReleases(ids:[id]) }
+           FreeListenButton(song:song,songs:songs)
            if let page = ArtistPage.link(song) {
             let audiomack = page.host == "audiomack.com"
             Button {
@@ -445,17 +447,13 @@ struct ArtistPageButton: View {
                 .multilineTextAlignment(.leading).frame(minHeight:48).contentShape(Rectangle())
             }.buttonStyle(.plain)
            }
-           Menu {
-               ForEach([true,false],id:\.self) { youtube in
-                   if let url = ArtistPage.search(song,youtube:youtube) {
-                       Button(youtube ? "YouTube" : "SoundCloud") {
-                           model.command(.pause)
-                           destination = Destination(id:url)
-                       }
-                   }
+           if let url = ArtistPage.search(song,youtube:false) {
+               Button {
+                   model.command(.pause)
+                   destination = Destination(id:url)
+               } label: {
+                   Label("Знайти на SoundCloud",systemImage:"magnifyingglass").font(.subheadline.bold()).frame(minHeight:44)
                }
-           } label: {
-               Label("Шукати у вебплеєрі",systemImage:"magnifyingglass").font(.subheadline.bold()).frame(minHeight:44)
            }
           }
           .sheet(item:$destination) { target in
