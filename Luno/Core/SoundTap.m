@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define LUNO_CHANNELS 8
 
@@ -139,15 +140,16 @@ static void tapProcess(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
 }
 
 AVAudioMix *luno_sound_mix(AVAssetTrack *track) {
-    MTAudioProcessingTapCallbacks callbacks = {
-        .version = kMTAudioProcessingTapCallbacksVersion_0,
-        .clientInfo = NULL,
-        .init = tapInit,
-        .finalize = tapFinalize,
-        .prepare = tapPrepare,
-        .unprepare = tapUnprepare,
-        .process = tapProcess
-    };
+    // Apple packs this struct to 4 bytes. A constant initializer would put its pointers at addresses
+    // the linker refuses, so the fields are filled one by one.
+    MTAudioProcessingTapCallbacks callbacks;
+    memset(&callbacks, 0, sizeof(callbacks));
+    callbacks.version = kMTAudioProcessingTapCallbacksVersion_0;
+    callbacks.init = tapInit;
+    callbacks.finalize = tapFinalize;
+    callbacks.prepare = tapPrepare;
+    callbacks.unprepare = tapUnprepare;
+    callbacks.process = tapProcess;
     MTAudioProcessingTapRef tap = NULL;
     if (MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &tap) != noErr || !tap) {
         return nil;

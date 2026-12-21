@@ -10,10 +10,10 @@ typedef struct {
     double gain;     // what is applied at this moment
 } LunoLevel;
 
-void luno_level_reset(LunoLevel *level);
+void luno_level_reset(LunoLevel *_Nonnull level);
 
 // `channels` points to the first sample of each channel, `stride` is the distance between two samples of one channel.
-void luno_level_run(LunoLevel *level, float **channels, int32_t count, int32_t stride,
+void luno_level_run(LunoLevel *_Nonnull level, float *_Nullable *_Nonnull channels, int32_t count, int32_t stride,
                     int32_t frames, double rate, int32_t mono, int32_t even);
 
 // Read by every tap that plays now, so a change is heard at once.
