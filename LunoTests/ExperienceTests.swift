@@ -391,6 +391,10 @@ final class ExperienceTests: XCTestCase {
         try await page("catalog",3500,CatalogBrowser())
         try await page("radio",5000,RadioView())
         try await page("storage",1800,StorageView())
+        try await page("playback",900,PlaybackView())
+        try await page("import",900,ImportMusicView())
+        try await page("artist",6000,ArtistView(name:"ODESZA"))
+        if let newest = await SongCatalog.latest(of:"ODESZA") { try await page("release",5000,ReleaseSongs(release:newest)) }
         try await page("sources",1500,SourcesView())
         try await page("server",900,ServerLibrary())
         let station = try await RadioBrowser.shared.stations(.russian).first
