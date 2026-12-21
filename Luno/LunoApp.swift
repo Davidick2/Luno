@@ -117,6 +117,7 @@ struct RootView: View {
                 TabView(selection: $model.selectedTab) {
                     tabPage { HomeView() }.tag(0)
                     tabPage { SearchView() }.tag(2)
+                    tabPage { RadioView() }.tag(3)
                     tabPage { LibraryView() }.tag(1)
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -168,7 +169,7 @@ struct RootView: View {
     }
 
     private var drawer: some View {
-        ZStack(alignment: .leading) {
+        ZStack(alignment: .bottom) {
             if model.showDrawer {
                 Color.black.opacity(0.55).ignoresSafeArea().onTapGesture { model.showDrawer = false }
                     .transition(.opacity).accessibilityHidden(true)
@@ -176,11 +177,11 @@ struct RootView: View {
                     model.showDrawer = false
                     page = target
                 }
-                .containerRelativeFrame(.horizontal) { width, _ in min(380, width * 0.86) }
-                .transition(reduced ? .opacity : .move(edge: .leading))
-                .gesture(DragGesture(minimumDistance: 25).onEnded { if $0.translation.width < -50 { model.showDrawer = false } })
+                .transition(reduced ? .opacity : .move(edge: .bottom))
+                .gesture(DragGesture(minimumDistance: 20).onEnded { if $0.translation.height > 50 { model.showDrawer = false } })
             }
-        }.animation(reduced ? nil : .easeOut(duration: 0.24), value: model.showDrawer)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .animation(reduced ? nil : .spring(duration: 0.32, bounce: 0), value: model.showDrawer)
     }
 
     private func tabPage<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -208,16 +209,15 @@ struct RootView: View {
             HStack(spacing: 0) {
                 tab(0, "Головна", "house", "house.fill")
                 tab(2, "Пошук", "magnifyingglass", "magnifyingglass")
-                tab(1, "Моя бібліотека", "books.vertical", "books.vertical.fill")
-                Menu {
-                    Button { model.createPlaylist = true } label: { Label("Новий плейлист", systemImage: "music.note.list") }
-                    ImportButton()
-                    Button { page = .sources } label: { Label("Мій музичний сервер", systemImage: "server.rack") }
-                } label: {
-                    tabIcon("Створити", "plus", selected: false)
-                }
+                tab(3, "Радіо", "dot.radiowaves.left.and.right", "dot.radiowaves.left.and.right")
+                tab(1, "Моя бібліотека", "square.stack", "square.stack.fill")
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 14).padding(.top, 8)
+            .background {
+                UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous)
+                    .fill(scheme == .dark ? Color(hex: "1C1C1E") : .white)
+                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.08), radius: 12, y: -2).ignoresSafeArea(edges: .bottom)
+            }
             .padding(.top, 4)
         }
         .padding(.top, 10)
@@ -238,14 +238,10 @@ struct RootView: View {
     }
 
     private func tabIcon(_ title: String, _ symbol: String, selected: Bool) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 22, weight: selected ? .bold : .medium))
-                .frame(height: 25)
-            Text(title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
-        }
-        .foregroundStyle(selected ? Color.primary : Color.secondary)
-        .frame(maxWidth: .infinity, minHeight: 49)
-        .contentShape(Rectangle())
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        Image(systemName: symbol).font(.system(size: 23, weight: selected ? .bold : .medium))
+            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .contentShape(Rectangle())
+            .accessibilityLabel(title)
     }
 }
