@@ -9,10 +9,22 @@
 
 static atomic_int wantsMono = 0;
 static atomic_int wantsEven = 0;
+static atomic_int wantsDrive = 0;
 
 void luno_sound_options(int32_t mono, int32_t even) {
     atomic_store(&wantsMono, mono);
     atomic_store(&wantsEven, even);
+}
+
+void luno_sound_drive(int32_t on) { atomic_store(&wantsDrive, on); }
+
+void luno_drive_run(float **channels, int32_t count, int32_t stride, int32_t frames) {
+    if (!channels || count < 1 || stride < 1) return;
+    for (int32_t c = 0; c < count; ++c) {
+        float *sample = channels[c];
+        if (!sample) continue;
+        for (int32_t i = 0; i < frames; ++i, sample += stride) *sample = 0.8f * tanhf(5.0f * *sample);
+    }
 }
 
 void luno_level_reset(LunoLevel *level) {
@@ -137,6 +149,7 @@ static void tapProcess(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioP
     }
     luno_level_run(&state->level, channels, count, stride, (int32_t)*framesOut, state->rate,
                    atomic_load(&wantsMono), atomic_load(&wantsEven));
+    if (atomic_load(&wantsDrive)) luno_drive_run(channels, count, stride, (int32_t)*framesOut);
 }
 
 AVAudioMix *luno_sound_mix(AVAssetTrack *track) {

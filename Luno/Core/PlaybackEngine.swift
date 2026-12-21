@@ -3,8 +3,15 @@ import Combine
 import MediaPlayer
 import UIKit
 
+/// Slowed, Speed Up and Distorted. Kept apart from the engine, whose clock ticks five times a second.
+@MainActor final class PlayEffects: ObservableObject {
+    @Published fileprivate(set) var speed = 1.0
+    @Published fileprivate(set) var distorted = false
+}
+
 @MainActor
 final class PlaybackEngine: ObservableObject {
+    let effects = PlayEffects()
     enum Command { case play, pause, toggle, next, previous, seek(Double) }
     var onCommand: ((Command) -> Void)?
     var onEnd: (() -> Void)?
@@ -62,6 +69,7 @@ final class PlaybackEngine: ObservableObject {
     #if DEBUG
     var decodedPosition: Double { player.currentTime().seconds }
     var commandMetadata: [String:Any] { info }
+    var heardRate: Float { player.rate }
     #endif
     private var activeStream: JellyfinStream?
     private var session = AVAudioSession.sharedInstance()
@@ -319,12 +327,13 @@ final class PlaybackEngine: ObservableObject {
                   let self, !Task.isCancelled, self.preparing == track.id else { return }
             let next = AVPlayer(playerItem: made.item)
             next.actionAtItemEnd = .pause
+            self.pace(next, made.item)
             Task { await SoundShape.install(on: made.item) }
             self.standby = Standby(id: track.id, player: next, item: made.item, stream: made.stream)
             self.standbyStatus = made.item.observe(\.status, options: [.initial, .new]) { [weak next] item, _ in
                 Task { @MainActor in
                     guard let next, item.status == .readyToPlay, next.status == .readyToPlay, next.rate == 0 else { return }
-                    next.preroll(atRate: 1)
+                    next.preroll(atRate: next.defaultRate)
                 }
             }
         }
@@ -502,7 +511,30 @@ final class PlaybackEngine: ObservableObject {
             item.add(output)
             radio = text
         }
+        pace(player, item)
         if player.currentItem !== item { player.replaceCurrentItem(with: item) }
+        shapeSound()
+    }
+
+    /// The pitch follows the speed, like a record that turns slower or faster. At the usual speed nothing is set.
+    private func pace(_ player: AVPlayer, _ item: AVPlayerItem?) {
+        let speed = source?.track.live == true ? 1 : Float(effects.speed)
+        if speed != 1 { item?.audioTimePitchAlgorithm = .varispeed }
+        player.defaultRate = speed
+    }
+
+    func setSpeed(_ value: Double) {
+        guard value.isFinite else { return }
+        effects.speed = min(2, max(0.5, value))
+        pace(player, player.currentItem)
+        if let standby { pace(standby.player, standby.item) }
+        if playing, !loading, pendingSeek == nil, player.rate > 0 { player.rate = player.defaultRate }
+        publish()
+    }
+
+    func setDistorted(_ on: Bool) {
+        effects.distorted = on
+        SoundShape.distorted = on
         shapeSound()
     }
 
@@ -616,7 +648,8 @@ final class PlaybackEngine: ObservableObject {
         if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = time
         let advancing = playing && !loading && pendingSeek == nil && player.timeControlStatus == .playing
-        info[MPNowPlayingInfoPropertyPlaybackRate] = advancing ? 1.0 : 0.0
+        info[MPNowPlayingInfoPropertyPlaybackRate] = advancing ? Double(player.defaultRate) : 0.0
+        info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = Double(player.defaultRate)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 

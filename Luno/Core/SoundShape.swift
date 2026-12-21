@@ -4,14 +4,17 @@ import AVFoundation
 enum SoundShape {
     static let monoKey = "luno.mono"
     static let evenKey = "luno.evenLoudness"
+    /// Forgotten when Luno closes, so nobody wonders later why the music sounds broken.
+    static var distorted = false
 
     static func active(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey:monoKey) || defaults.bool(forKey:evenKey)
+        distorted || defaults.bool(forKey:monoKey) || defaults.bool(forKey:evenKey)
     }
 
     /// Songs that already have a tap hear the change at once.
     static func refresh(from defaults: UserDefaults = .standard) {
         luno_sound_options(defaults.bool(forKey:monoKey) ? 1 : 0,defaults.bool(forKey:evenKey) ? 1 : 0)
+        luno_sound_drive(distorted ? 1 : 0)
     }
 
     /// With both switches off nothing is inserted, so the original samples reach the output untouched.
@@ -21,6 +24,19 @@ enum SoundShape {
         guard item.audioMix == nil, let track = try? await item.asset.loadTracks(withMediaType:.audio).first,
               item.audioMix == nil else { return }
         item.audioMix = luno_sound_mix(track)
+    }
+}
+
+extension SoundShape {
+    /// Distorted for one channel, as the tap does it.
+    static func driven(_ samples: [Float]) -> [Float] {
+        var copy = samples
+        copy.withUnsafeMutableBufferPointer { place in
+            guard let base = place.baseAddress else { return }
+            var channels: [UnsafeMutablePointer<Float>?] = [base]
+            luno_drive_run(&channels,1,1,Int32(place.count))
+        }
+        return copy
     }
 }
 

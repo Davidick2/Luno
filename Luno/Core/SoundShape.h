@@ -18,6 +18,10 @@ void luno_level_run(LunoLevel *_Nonnull level, float *_Nullable *_Nonnull channe
 
 // Read by every tap that plays now, so a change is heard at once.
 void luno_sound_options(int32_t mono, int32_t even);
+void luno_sound_drive(int32_t on);
+
+// Overdriven on purpose: quiet parts get much louder and the peaks are rounded off. Never above 0.8.
+void luno_drive_run(float *_Nullable *_Nonnull channels, int32_t count, int32_t stride, int32_t frames);
 
 #ifdef __OBJC__
 #import <AVFoundation/AVFoundation.h>
