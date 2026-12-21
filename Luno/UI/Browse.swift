@@ -13,56 +13,25 @@ struct HomeView: View {
         }
     }
     @EnvironmentObject private var model: AppModel
-    @State private var genre: Mix?
-    @State private var trending: [Track] = []
     @State private var releases = [SongCatalog.Release]()
-    @State private var loading = false
-    @State private var failed = false
-    @State private var attempt = 0
-    @State private var loaded: String?
-    private var feed: String { "\(genre?.rawValue ?? "all")|\(model.online)|\(attempt)" }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Button { model.showDrawer = true } label: { ProfileIcon(size: 34) }
-                    .buttonStyle(.plain).accessibilityLabel("Мій профіль")
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        FilterPill(title: "Усе", selected: genre == nil) { genre = nil }
-                        if model.online {
-                            ForEach(Mix.allCases) { group in
-                                FilterPill(title: group.name, selected: genre == group) { genre = group }
-                            }
-                        }
-                    }
-                }
-            }.padding(.leading, 17).padding(.vertical, 6)
+            HomeTopBar()
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 26) {
+                LazyVStack(alignment: .leading, spacing: 32) {
                     OfflineHint()
-                    if let genre, model.online { genrePage(genre) } else { everything }
+                    HomeStage()
+                    everything
                 }.padding(.horizontal, 17).padding(.top, 4).padding(.bottom, 24)
-            }.refreshable { attempt += 1 }
+            }.refreshable {
+                model.refreshSources()
+                if model.online { releases = await ReleaseNews.shared.load() }
+            }
         }
         .background { MusicBackdrop() }
         .toolbar(.hidden, for: .navigationBar)
         .task(id: model.online) { if model.online, releases.isEmpty { releases = await ReleaseNews.shared.load() } }
-        .task(id: feed) {
-            guard model.online else { trending = []; loaded = nil; loading = false; return }
-            if loaded == feed && !trending.isEmpty { return }
-            let key = feed
-            loading = true
-            failed = false
-            trending = []
-            do {
-                let hits = try await StreamCatalog.trending(genre: genre?.rawValue)
-                try Task.checkCancellation()
-                trending = hits
-                loaded = key
-            } catch { if !Task.isCancelled { failed = true } }
-            if !Task.isCancelled { loading = false }
-        }
     }
 
     @ViewBuilder private var everything: some View {
@@ -92,20 +61,6 @@ struct HomeView: View {
                 TrackList(items: local)
             }
         }
-    }
-
-    @ViewBuilder private func genrePage(_ mix: Mix) -> some View {
-        audius(title: "\(mix.name) · незалежні артисти")
-        LosslessShelf(title: mix.name + " у Lossless", query: mix.openTerm)
-        if let chart = mix.chart { ChartSongs(genre: chart, name: mix.name).id(mix) }
-    }
-
-    @ViewBuilder private func audius(title: String) -> some View {
-        if loading && trending.isEmpty {
-            HStack { ProgressView(); Text("Завантажую музику…").font(.subheadline) }.foregroundStyle(.secondary)
-        } else if failed || trending.isEmpty {
-            if !loading { RetryCatalog { attempt += 1 } }
-        } else { RecordShelf(title: title, items: trending) }
     }
 
     /// Eight tiles in two columns: saved songs, own playlists, then the six saved ones.
@@ -148,7 +103,7 @@ private struct Shortcut<Art: View>: View {
             Spacer(minLength:0)
         }.frame(maxWidth:.infinity,alignment:.leading)
         .background(Color.primary.opacity(0.11))
-        .clipShape(RoundedRectangle(cornerRadius:5,style:.continuous)).contentShape(Rectangle())
+        .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous)).contentShape(Rectangle())
     }
 }
 
@@ -164,7 +119,7 @@ struct SavedSongs: View {
         ScrollView {
             LazyVStack(alignment:.leading,spacing:16) {
                 HStack(spacing:16) {
-                    SpecialSleeve(liked: liked).frame(width:112,height:112).clipShape(RoundedRectangle(cornerRadius:6))
+                    SpecialSleeve(liked: liked).frame(width:112,height:112).clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
                     VStack(alignment:.leading,spacing:10) {
                         Text("Треків \(items.count + songs.count)").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         if !items.isEmpty { StartCollection(items:items) }
@@ -363,8 +318,8 @@ struct SearchView: View {
                         .buttonStyle(.plain).accessibilityLabel("Очистити пошук")
                 }
             }.padding(.horizontal,14).frame(minHeight:49)
-                .foregroundStyle(.black).tint(.black).background(.white,in:RoundedRectangle(cornerRadius:6))
-                .overlay { if scheme == .light { RoundedRectangle(cornerRadius:6).stroke(Color.primary.opacity(0.2)) } }
+                .foregroundStyle(.black).tint(.black).background(.white,in:RoundedRectangle(cornerRadius:18,style:.continuous))
+                .overlay { if scheme == .light { RoundedRectangle(cornerRadius:18,style:.continuous).stroke(Color.primary.opacity(0.2)) } }
             if !term.isEmpty || area != 0 {
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:8) {

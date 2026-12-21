@@ -5,7 +5,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("luno.artMotion") private var animatedArt = true
     @AppStorage("luno.deepBlack") private var deepBlack = false
-    @AppStorage("luno.crossfade") private var crossfade = 0.0
     @AppStorage("luno.hideMissing") private var hideMissing = false
     @State private var server = ""
     @State private var username = ""
@@ -25,10 +24,7 @@ struct SettingsView: View {
                     NavigationLink("Пам’ять і кеш") { StorageView() }
                     NavigationLink("Музичні джерела") { SourcesView() }
                     Toggle("Приховувати недоступні композиції",isOn:$hideMissing)
-                    Picker("Плавний перехід",selection:$crossfade) {
-                        Text("Вимкнено").tag(0.0)
-                        ForEach([3.0,6.0,9.0,12.0],id:\.self) { Text("\(Int($0)) с").tag($0) }
-                    }
+                    NavigationLink("Відтворення") { PlaybackView() }
                     NavigationLink("Перевірка Luno") { LibraryCheck() }
                 }
                 Section {

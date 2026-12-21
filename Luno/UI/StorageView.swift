@@ -10,20 +10,30 @@ struct StorageView: View {
 
     private func size(_ bytes: Int) -> String { Int64(bytes).formatted(.byteCount(style:.file).locale(Locale(identifier:"uk_UA"))) }
 
+    private static func parts(_ report: StorageReport) -> [StorageBar.Part] {
+        [StorageBar.Part(id:"Моя музика на iPhone",bytes:report.music,color:Color(hex:"1ED760")),
+         StorageBar.Part(id:"Застосунок",bytes:report.app,color:Color(hex:"70B6FF")),
+         StorageBar.Part(id:"Медіатека, каталог і налаштування",bytes:report.data,color:Color(hex:"B49AFF")),
+         StorageBar.Part(id:"Кеш музики",bytes:report.sound,color:Color(hex:"F2B753")),
+         StorageBar.Part(id:"Кеш обкладинок",bytes:report.covers,color:Color(hex:"FF785F")),
+         StorageBar.Part(id:"Інші тимчасові дані",bytes:report.other,color:Color(hex:"8E8E93"))]
+    }
+
     var body: some View {
         List {
             Section {
                 if let report {
-                    VStack(alignment:.leading,spacing:8) {
-                        Text("\(size(report.counted)) із 500 МБ").font(.title2.bold())
-                        ProgressView(value:min(1,Double(report.counted) / Double(CacheLimit.budget)))
-                    }.padding(.vertical,4)
-                    LabeledContent("Застосунок",value:size(report.app))
-                    LabeledContent("Медіатека, каталог і налаштування",value:size(report.data))
-                    LabeledContent("Кеш музики",value:size(report.sound))
-                    LabeledContent("Кеш обкладинок",value:size(report.covers))
-                    LabeledContent("Інші тимчасові дані",value:size(report.other))
-                    LabeledContent("Моя музика на iPhone",value:size(report.music))
+                    let parts = Self.parts(report)
+                    VStack(alignment:.leading,spacing:12) {
+                        Text(size(report.counted)).font(.wide(.largeTitle,.bold))
+                        StorageBar(parts:parts,whole:CacheLimit.budget)
+                        Text("із 500 МБ, які Luno собі дозволяє").font(.footnote).foregroundStyle(.secondary)
+                    }.padding(.vertical,10)
+                    ForEach(parts) { part in
+                        LabeledContent {
+                            Text(size(part.bytes))
+                        } label: { HStack(spacing:10) { Circle().fill(part.color).frame(width:9,height:9); Text(part.id) } }
+                    }
                     LabeledContent("Місце для нових файлів",value:size(report.spaceForFiles)).fontWeight(.semibold)
                 } else { ProgressView() }
             } header: { Text("Використання пам’яті") } footer: {

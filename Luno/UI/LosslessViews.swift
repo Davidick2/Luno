@@ -128,14 +128,9 @@ struct ReleaseView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment:.leading,spacing:16) {
-                ReleaseSleeve(release:release,picture:songs.first?.artworkURL).frame(width:220).frame(maxWidth:.infinity)
-                    .shadow(color:.black.opacity(0.4),radius:22,y:10)
-                VStack(alignment:.leading,spacing:5) {
-                    Text(release.title).font(.title2.bold())
-                    Text(release.artist).font(.subheadline.weight(.semibold))
-                    Text((release.concert ? "Концерт" : "Альбом") + " · FLAC · без підписки").font(.caption).foregroundStyle(.secondary)
-                }
-                if !songs.isEmpty { StartCollection(items:songs) }
+                AlbumHead(title:release.title,artist:release.artist,note:(release.concert ? "Концерт" : "Альбом") + " · FLAC · без підписки") {
+                    ReleaseSleeve(release:release,picture:songs.first?.artworkURL)
+                } controls: { TrackControls(items:songs) }.padding(.bottom,10)
                 if !model.online { OfflineHint() }
                 else if loading { ProgressView().frame(maxWidth:.infinity,minHeight:90) }
                 else if failed {

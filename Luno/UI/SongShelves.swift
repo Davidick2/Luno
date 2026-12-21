@@ -7,18 +7,20 @@ struct SongShelf: View {
     let title: String
     var note = ""
     let songs: [SongReference]
+    /// The artist of the shelf, shown as a small round sleeve.
+    var face: SongReference? = nil
     @State private var session: SongSession?
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             NavigationLink { SongListPage(title:title,note:note,songs:songs) } label: {
-                HStack { Text(title).font(.title2.bold()); Spacer(); Image(systemName:"chevron.right").foregroundStyle(.secondary) }.contentShape(Rectangle())
+                HStack(spacing:11) { if let face { SongCover(song:face).frame(width:38,height:38).clipShape(Circle()) }; Text(title).multilineTextAlignment(.leading).font(.title2.bold()); Spacer(); Image(systemName:"chevron.right").foregroundStyle(.secondary) }.contentShape(Rectangle())
             }.buttonStyle(.plain)
             ScrollView(.horizontal,showsIndicators:false) {
                 LazyHStack(alignment:.top,spacing:13) {
                     ForEach(Array(songs.prefix(20).enumerated()),id:\.offset) { place,song in
                         Button { session = SongSession(songs:songs,index:place,name:title) } label: {
                             VStack(alignment:.leading,spacing:6) {
-                                SongCover(song:song).frame(width:140,height:140)
+                                SongCover(song:song,large:true).frame(width:140,height:140).clipShape(RoundedRectangle(cornerRadius:18,style:.continuous))
                                 Text(song.title).font(.subheadline.bold()).lineLimit(1)
                                 Text(song.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }.frame(width:140,alignment:.leading)
@@ -142,15 +144,19 @@ struct HomeShelves: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var diary = ListeningDiary.shared
     @State private var mixes = [Taste.Mix]()
+    @State private var artists = [Taste.Mix]()
+    @State private var because = [BecauseShelf]()
     /// Songs of the own playlists and the liked ones that really have sound now.
     @State private var mine = [SongReference]()
     @State private var total = 0
 
     var body: some View {
         VStack(alignment:.leading,spacing:26) {
+            if !mixes.isEmpty { MixShelf(title:"Мікси для тебе",mixes:mixes) }
             if mine.isEmpty { start } else { SongShelf(title:"Твої пісні, які вже грають",note:"Із твоїх плейлистів та улюблених",songs:mine) }
+            if !artists.isEmpty { MixShelf(title:"Мікси виконавців",mixes:artists) }
+            ForEach(because) { SongShelf(title:"Бо тобі подобається \($0.artist)",songs:$0.songs,face:$0.songs.first) }
             NativeMusicShelf()
-            if !mixes.isEmpty { personal }
             let recent = diary.recent.filter { model.sourceState(of:$0) == .ready }
             if !recent.isEmpty { SongShelf(title:"Нещодавно слухали",songs:Array(recent.prefix(60))) }
             HStack(spacing:14) {
@@ -175,39 +181,16 @@ struct HomeShelves: View {
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(Color.primary.opacity(0.08),in:RoundedRectangle(cornerRadius:12))
     }
 
-    private var personal: some View {
-        VStack(alignment:.leading,spacing:12) {
-            Text("Мікси для тебе").font(.title2.bold())
-            ScrollView(.horizontal,showsIndicators:false) {
-                HStack(alignment:.top,spacing:13) {
-                    ForEach(mixes) { mix in
-                        NavigationLink { SongListPage(title:mix.name,note:mix.note,songs:mix.songs) } label: {
-                            VStack(alignment:.leading,spacing:6) {
-                                MixSleeve(songs:mix.songs).frame(width:150,height:150)
-                                Text(mix.name).font(.subheadline.bold())
-                                Text(mix.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                            }.frame(width:150,alignment:.leading)
-                        }.buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
     private func load() async {
         guard model.online else { return }
-        let own = SpotifyShelf.own
-        total = own.count
-        var seen = Set<String>(), plays = [(artist: String,count: Int)]()
-        for week in (model.library.weeklyPlays ?? [:]).values {
-            for (id,count) in week { if let item = model.library.tracks[id] { plays.append((artist:item.artist,count:count)) } }
-        }
-        let ready = (LikedSongs.shared.songs + own).filter { model.sourceState(of:$0) == .ready && seen.insert(PlaylistAudit.name($0)).inserted }
-        let taste = Taste.read(diary:Array(diary.entries.values),liked:LikedSongs.shared.songs,followed:FollowedArtists.shared.names,plays:plays,
-                               lists:SpotifyShelf.index.lists.prefix(6).flatMap(\.tracks))
+        total = SpotifyShelf.own.count
+        let music = HomeMusic.read(model), taste = music.taste, ready = music.ready
         let day = Int(Date().timeIntervalSince1970 / 86_400)
-        mixes = await Task.detached(priority:.utility) { taste.own(ready,day:day) }.value
-        mine = taste.sorted(ready)
+        let made = await Task.detached(priority:.utility) { (taste.own(ready,day:day),taste.artistMixes(ready,day:day),taste.because(ready)) }.value
+        mixes = made.0
+        artists = made.1
+        because = made.2
+        mine = ready
     }
 }
 
@@ -291,21 +274,6 @@ struct OpenMusicPage: View {
             russian = await SongVault.shared.list(language:"ru",limit:200)
             fresh = await SongVault.shared.list(order:.fresh,limit:150)
         }
-    }
-}
-
-/// Four real sleeves of the mix.
-private struct MixSleeve: View {
-    let songs: [SongReference]
-    var body: some View {
-        let four = Array(songs.filter { $0.image != nil }.prefix(4))
-        if four.count == 4 {
-            VStack(spacing:0) {
-                ForEach(0..<2,id:\.self) { row in
-                    HStack(spacing:0) { ForEach(0..<2,id:\.self) { column in SongCover(song:four[row * 2 + column]) } }
-                }
-            }.clipShape(RoundedRectangle(cornerRadius:8,style:.continuous))
-        } else { PlainSleeve() }
     }
 }
 

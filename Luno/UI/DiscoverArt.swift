@@ -44,11 +44,11 @@ struct FilterPill: View {
 
 /// Where the side menu leads.
 enum ProfilePage: String, Identifiable {
-    case profile, statistics, recent, news, quality, sources
+    case profile, statistics, recent, news, quality, playback, storage, sources
     var id: String { rawValue }
 }
 
-/// The menu that slides in from the left after a tap on the avatar.
+/// The panel that rises from below after a tap on the avatar.
 struct ProfileDrawer: View {
     @EnvironmentObject private var model: AppModel
     @AppStorage("luno.profile") private var name = "Мій профіль"
@@ -64,21 +64,24 @@ struct ProfileDrawer: View {
                         Text("Переглянути профіль").font(.footnote).foregroundStyle(.secondary)
                     }
                 }.contentShape(Rectangle())
-            }.padding(.horizontal, 18).padding(.vertical, 16)
-            Divider()
+            }.padding(.horizontal, 22).padding(.top, 26).padding(.bottom, 14)
             VStack(alignment: .leading, spacing: 0) {
                 row("Статистика прослуховування", "chart.line.uptrend.xyaxis") { open(.statistics) }
                 row("Нещодавнє", "clock.arrow.circlepath") { open(.recent) }
-                row("Ваші оновлення", "bolt") { open(.news) }
+                row("Відтворення", "slider.horizontal.3") { open(.playback) }
                 row("Якість медіафайлів", "waveform") { open(.quality) }
+                row("Пам’ять і кеш", "internaldrive") { open(.storage) }
                 row("Музичні джерела", "server.rack") { open(.sources) }
                 row("Налаштування та конфіденційність", "gearshape") { model.showDrawer = false; model.showSettings = true }
-            }.padding(.top, 10)
-            Spacer(minLength: 0)
+            }.padding(.bottom, 14)
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { Color(uiColor: .secondarySystemBackground).ignoresSafeArea() }
+        .overlay(alignment: .top) { Capsule().fill(Color.primary.opacity(0.25)).frame(width: 38, height: 5).padding(.top, 9) }
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34, style: .continuous)
+                .fill(Color(uiColor: .secondarySystemBackground)).ignoresSafeArea()
+        }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { model.showDrawer = false }
     }
@@ -89,7 +92,7 @@ struct ProfileDrawer: View {
                 Image(systemName: symbol).font(.title3).frame(width: 28)
                 Text(title).font(.body.weight(.medium)).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-            }.padding(.horizontal, 18).frame(minHeight: 54).contentShape(Rectangle())
+            }.padding(.horizontal, 22).frame(minHeight: 52).contentShape(Rectangle())
         }
     }
 }
@@ -109,6 +112,8 @@ struct ProfileSheet: View {
 
                 case .news: ReleaseList()
                 case .quality: QualityView()
+                case .playback: PlaybackView()
+                case .storage: StorageView()
                 case .sources: SourcesView()
                 }
             }
@@ -120,7 +125,7 @@ struct ProfileSheet: View {
 
 /// Streaming quality. Every choice here really changes what is played.
 struct QualityView: View {
-    @AppStorage(StreamQuality.wifiKey) private var wifi = StreamQuality.lossless.rawValue
+    @AppStorage(StreamQuality.wifiKey) private var wifi = StreamQuality.high.rawValue
     @AppStorage(StreamQuality.mobileKey) private var mobile = StreamQuality.high.rawValue
     var body: some View {
         List {

@@ -3,12 +3,12 @@ import MediaPlayer
 
 struct LibraryView: View {
     private enum SectionMode: String, CaseIterable {
-        case lists = "Плейлисти", saved = "Завантажено", all = "Треки"
+        case every = "Усе", lists = "Плейлисти", saved = "Завантажено", all = "Треки"
         case lossless = "Lossless", albums = "Альбоми", artists = "Виконавці"
     }
     private enum Order: String, CaseIterable { case newest = "Нещодавні", title = "За назвою", artist = "За виконавцем" }
     @EnvironmentObject private var model: AppModel
-    @State private var section = SectionMode.lists
+    @State private var section = SectionMode.every
     @State private var order = Order.newest
     @State private var filtering = false
     @State private var filter = ""
@@ -16,6 +16,7 @@ struct LibraryView: View {
     @State private var deleting: Playlist?
     @State private var confirmScan = false
     @ObservedObject private var liked = LikedSongs.shared
+    @ObservedObject private var followed = FollowedArtists.shared
 
     private var tracks: [Track] {
         let items: [Track]
@@ -50,7 +51,7 @@ struct LibraryView: View {
             if filtering {
                 TextField("Знайти в бібліотеці",text:$filter)
                     .autocorrectionDisabled().padding(11)
-                    .background(Color.primary.opacity(0.10),in:RoundedRectangle(cornerRadius:6))
+                    .background(Color.primary.opacity(0.10),in:RoundedRectangle(cornerRadius:18,style:.continuous))
                     .padding(.horizontal,17).padding(.top,8)
             }
             ScrollView(.horizontal, showsIndicators: false) {
@@ -64,7 +65,7 @@ struct LibraryView: View {
                 LazyVStack(alignment: .leading, spacing: 15) {
                     OfflineHint()
                     switch section {
-                    case .lists: lists
+                    case .every, .lists: lists
                     case .albums, .artists: groups
                     default: songs
                     }
@@ -128,16 +129,10 @@ struct LibraryView: View {
             let items = group.songs
             if let first = items.first {
                 NavigationLink {
-                    ScrollView {
-                        LazyVStack(alignment:.leading,spacing:16) {
-                            if !group.owner.isEmpty { Text(group.owner).font(.headline).foregroundStyle(.secondary) }
-                            StartCollection(items:items)
-                            TrackList(items:items)
-                        }.padding(.horizontal,18)
-                    }.background { MusicBackdrop() }.navigationTitle(group.name)
+                    if albums { LibraryAlbum(group:group,first:first) } else { ArtistView(name:Recording.lead(group.name)) }
                 } label: {
                     HStack(spacing: 13) {
-                        Cover(item: first, radius: albums ? 10 : 30).frame(width: 58, height: 58)
+                        Cover(item: first, radius: albums ? 14 : 31).frame(width: 62, height: 62)
                         VStack(alignment:.leading,spacing:4) {
                             Text(group.name).font(.headline).lineLimit(2)
                             if albums { Text(group.owner).font(.caption).lineLimit(1).foregroundStyle(.secondary) }
@@ -165,6 +160,20 @@ struct LibraryView: View {
     @ViewBuilder private var lists: some View {
         let found = model.library.playlists.reversed().filter { filter.isEmpty || $0.name.localizedStandardContains(filter) }
         let matched = order == .newest ? found : found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if filter.isEmpty {
+            NavigationLink { ImportMusicView() } label: {
+                HStack(spacing:14) {
+                    Image(systemName:"square.and.arrow.down").font(.title3.weight(.semibold)).frame(width:50,height:50)
+                        .background(Color.primary.opacity(0.10),in:Circle())
+                    VStack(alignment:.leading,spacing:3) {
+                        Text("Додати музику").font(.headline)
+                        Text("З файлів, Google Drive або свого сервера").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength:0)
+                    Image(systemName:"chevron.right").font(.footnote.bold()).foregroundStyle(.secondary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }
         HStack {
             sorting
             Spacer()
@@ -173,13 +182,16 @@ struct LibraryView: View {
                     .font(.body).frame(width:44,height:40,alignment:.trailing)
             }.buttonStyle(.plain).accessibilityLabel(grid ? "Список" : "Сітка")
         }
+        if filter.isEmpty || "Пісні, що сподобалися".localizedStandardContains(filter) {
+            NavigationLink { SavedSongs(liked:true) } label: { LikedCard(count:model.library.likes.count + liked.songs.count) }.buttonStyle(.plain)
+        }
+        if section == .every {
+            ForEach(followed.names.filter { filter.isEmpty || $0.localizedStandardContains(filter) },id:\.self) { name in
+                NavigationLink { ArtistView(name:name) } label: { FollowedRow(name:name) }.buttonStyle(.plain)
+            }
+        }
         let columns = Array(repeating: GridItem(.flexible(),spacing:14),count:grid ? 2 : 1)
         LazyVGrid(columns:columns,alignment:.leading,spacing:grid ? 18 : 12) {
-            if filter.isEmpty || "Пісні, що сподобалися".localizedStandardContains(filter) {
-                NavigationLink { SavedSongs(liked:true) } label: {
-                    playlistTile("Пісні, що сподобалися",count:model.library.likes.count + liked.songs.count,pinned:true) { SpecialSleeve(liked:true) }
-                }
-            }
             ForEach(SpotifyShelf.index.lists.prefix(6).filter { filter.isEmpty || $0.name.localizedStandardContains(filter) }) { list in
                 NavigationLink { ReferenceSongs(songs:list.tracks,name:list.name,source:list.url) } label: {
                     playlistTile(list.name.trimmingCharacters(in:.whitespaces),count:list.tracks.count) { PersonalCover(list:list) }
@@ -203,16 +215,15 @@ struct LibraryView: View {
         if filter.isEmpty { SpotifyShelf() }
     }
 
-    private func playlistTile<Art: View>(_ title: String,count: Int,pinned: Bool = false,saved: Bool = false,
+    private func playlistTile<Art: View>(_ title: String,count: Int,saved: Bool = false,
                                          @ViewBuilder art: () -> Art) -> some View {
         let layout = grid ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)) : AnyLayout(HStackLayout(spacing:12))
         return layout {
             art().aspectRatio(1,contentMode:.fit).frame(width:grid ? nil : 70,height:grid ? nil : 70)
-                .clipShape(RoundedRectangle(cornerRadius:4))
+                .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
             VStack(alignment:.leading,spacing:4) {
                 Text(title).font(.body.weight(.medium)).lineLimit(grid ? 1 : 2)
                 HStack(spacing:5) {
-                    if pinned { Image(systemName:"pin.fill").rotationEffect(.degrees(45)).foregroundStyle(Color(hex:"1ED760")) }
                     if saved && count > 0 { Image(systemName:"arrow.down.circle.fill").foregroundStyle(Color(hex:"1ED760")) }
                     Text("Плейлист • Треків \(count)").foregroundStyle(.secondary).lineLimit(1)
                 }.font(.footnote)
@@ -220,6 +231,61 @@ struct LibraryView: View {
         }.contentShape(Rectangle())
     }
 }
+/// The saved songs, the first and the largest thing in the library.
+private struct LikedCard: View {
+    let count: Int
+    var body: some View {
+        HStack(spacing:16) {
+            Image(systemName:"heart.fill").font(.system(size:26,weight:.bold)).foregroundStyle(.white)
+                .frame(width:58,height:58).background(.white.opacity(0.18),in:Circle())
+            VStack(alignment:.leading,spacing:4) {
+                Text("Пісні, що сподобалися").font(.headline).foregroundStyle(.white)
+                Text(count == 0 ? "Тут з’явиться все, що ти збережеш" : "Пісень: \(count)").font(.footnote).foregroundStyle(.white.opacity(0.8))
+            }
+            Spacer(minLength:0)
+        }
+        .padding(18).frame(maxWidth:.infinity,minHeight:96,alignment:.leading)
+        .background(LinearGradient(colors:[Color(hex:"4A2BC4"),Color(hex:"7E5BE0"),Color(hex:"3E9AA8")],startPoint:.topLeading,endPoint:.bottomTrailing))
+        .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous)).contentShape(Rectangle())
+    }
+}
+
+/// An artist the listener follows, with a sleeve from the own playlists.
+private struct FollowedRow: View {
+    let name: String
+    @State private var song: SongReference?
+    var body: some View {
+        HStack(spacing:13) {
+            Group { if let song { SongCover(song:song) } else { PlainSleeve(symbol:"music.mic") } }
+                .frame(width:62,height:62).clipShape(Circle())
+            VStack(alignment:.leading,spacing:4) {
+                Text(name).font(.body.weight(.medium)).lineLimit(1)
+                Text("Виконавець").font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer(minLength:0)
+        }.contentShape(Rectangle())
+        .task(id:name) {
+            let key = Recording.words(name)
+            song = SpotifyShelf.own.first { Recording.words(Recording.lead($0.artist)) == key }
+        }
+    }
+}
+
+private struct LibraryAlbum: View {
+    let group: LibraryGroup
+    let first: Track
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment:.leading,spacing:16) {
+                AlbumHead(title:group.name,artist:group.owner,note:PageLength.text(count:group.songs.count,seconds:group.songs.reduce(0) { $0 + $1.duration })) {
+                    Cover(item:first,radius:0)
+                } controls: { TrackControls(items:group.songs) }.padding(.bottom,10)
+                TrackList(items:group.songs)
+            }.padding(17)
+        }.background { MusicBackdrop() }.navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 struct PlaylistView: View {
     @EnvironmentObject private var model: AppModel
     let id: UUID

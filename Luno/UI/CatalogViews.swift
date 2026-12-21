@@ -37,7 +37,7 @@ struct NewReleaseCard: View {
                         Spacer(minLength:0)
                     }.padding(14).frame(maxWidth:.infinity,alignment:.leading)
                 }
-                .frame(height:150).background(Color.primary.opacity(0.1)).clipShape(RoundedRectangle(cornerRadius:8,style:.continuous))
+                .frame(height:150).background(Color.primary.opacity(0.1)).clipShape(RoundedRectangle(cornerRadius:22,style:.continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -67,24 +67,29 @@ struct ReleaseSongs: View {
     @State private var songs = [SongReference]()
     @State private var failed = false
     @State private var session: SongSession?
+    private var note: String {
+        let kind = release.single ? "Сингл" : "Альбом"
+        guard !songs.isEmpty else { return kind }
+        let seconds: Double = songs.reduce(0) { $0 + $1.seconds }
+        return kind + " · " + PageLength.text(count:songs.count,seconds:seconds)
+    }
     var body: some View {
         ScrollView {
             LazyVStack(alignment:.leading,spacing:14) {
-                RemoteCover(url:release.cover,pixels:640,radius:8).frame(width:210,height:210).frame(maxWidth:.infinity)
-                HStack {
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(release.title).font(.title2.bold())
-                        Text(release.artist).font(.subheadline.weight(.semibold))
-                        Text((release.single ? "Сингл" : "Альбом") + " • " + SongCredits.day(release.date)).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button { session = SongSession(songs:songs,name:release.title) } label: { PlayBadge(size:54) }
-                        .buttonStyle(.plain).disabled(songs.isEmpty).accessibilityLabel("Слухати")
-                }
+                AlbumHead(title:release.title,artist:release.artist,
+                          note:note) {
+                    RemoteCover(url:release.cover,pixels:640,radius:0)
+                } controls: {
+                    Group {
+                        Button { session = SongSession(songs:songs,name:release.title) } label: { ListenLabel() }
+                        Button { session = SongSession(songs:songs.shuffled(),name:release.title) } label: { RoundIcon(symbol:"shuffle") }.accessibilityLabel("Перемішати")
+                    }.buttonStyle(.plain).disabled(songs.isEmpty).opacity(songs.isEmpty ? 0.4 : 1)
+                }.padding(.bottom,14)
                 if songs.isEmpty {
-                    if failed { Text("Не вдалося завантажити список пісень.").foregroundStyle(.secondary) } else { ProgressView() }
+                    if failed { Text("Не вдалося завантажити список пісень.").foregroundStyle(.secondary) } else { ProgressView().frame(maxWidth:.infinity) }
                 }
                 SongRows(songs:songs,name:release.title)
+                YearMark(date:release.date)
             }.padding(17)
         }
         .background { MusicBackdrop() }.navigationBarTitleDisplayMode(.inline)
@@ -227,7 +232,7 @@ struct GenreTile: View {
                 Text(title).font(.headline.bold()).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.8)
                     .padding(12).padding(.trailing,34)
             }
-            .frame(height:100).clipShape(RoundedRectangle(cornerRadius:6,style:.continuous)).contentShape(Rectangle())
+            .frame(height:100).clipShape(RoundedRectangle(cornerRadius:20,style:.continuous)).contentShape(Rectangle())
     }
 }
 

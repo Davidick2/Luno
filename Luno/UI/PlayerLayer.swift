@@ -103,8 +103,8 @@ struct DockBar<Art: View,Heart: View>: View {
         }
         .padding(.leading,7).padding(.trailing,4).padding(.vertical,7)
         .foregroundStyle(.white).background { shade.deep }
-        .overlay(alignment:.bottom) { ThinProgress(value:progress).padding(.horizontal,8) }
-        .clipShape(RoundedRectangle(cornerRadius:8,style:.continuous))
+        .overlay(alignment:.bottom) { ThinProgress(value:progress).padding(.horizontal,20) }
+        .clipShape(RoundedRectangle(cornerRadius:22,style:.continuous))
         .animation(reduced ? nil : .easeInOut(duration:0.22),value:id)
         .animation(reduced ? nil : .easeInOut(duration:0.4),value:shade)
         .simultaneousGesture(DragGesture(minimumDistance:28).onEnded { value in
